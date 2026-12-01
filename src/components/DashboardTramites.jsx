@@ -1,20 +1,19 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { 
-  Search, 
-  Volume2, 
-  VolumeX, 
-  FileText, 
-  GraduationCap, 
-  Award, 
-  FileCheck, 
-  CreditCard, 
-  BookOpen, 
-  CheckCircle2, 
-  ArrowRight, 
-  Clock, 
-  HelpCircle, 
+import {
+  Search,
+  Volume2,
+  VolumeX,
+  FileText,
+  GraduationCap,
+  Award,
+  FileCheck,
+  CreditCard,
+  BookOpen,
+  CheckCircle2,
+  ArrowRight,
+  HelpCircle,
   Sparkles,
-  Info,
+  Keyboard,
   X
 } from 'lucide-react';
 import { TRAMITES_CATALOGO, GLOSARIO_BUROCRATICO } from '../data/tramitesData';
@@ -51,7 +50,7 @@ const SEARCH_SUGGESTIONS = [
 ];
 
 export function DashboardTramites({ onSelectTramite }) {
-  const { speakText, isSpeaking, stopSpeech, settings } = useAccessibility();
+  const { speakText, isSpeaking, stopSpeech, settings, announceToScreenReader } = useAccessibility();
   const { activeUser } = useUser();
   const [searchTerm, setSearchTerm] = useState('');
   const [catalogPage, setCatalogPage] = useState(0);
@@ -79,17 +78,29 @@ export function DashboardTramites({ onSelectTramite }) {
 
   // Atajo de teclado: presionar Alt + B para enfocar la barra de búsqueda (RF-22)
   useEffect(() => {
+    if (!settings.keyboardShortcuts) return;
+
     const handleKeyDown = (e) => {
-      if ((e.altKey && (e.key === 'b' || e.key === 'B')) || e.key === '/') {
-        if (document.activeElement?.tagName !== 'INPUT' && document.activeElement?.tagName !== 'TEXTAREA') {
+      if (e.altKey && (e.key === 'b' || e.key === 'B')) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select?.();
+        announceToScreenReader('Foco movido a la barra de búsqueda de trámites.', 'polite');
+        return;
+      }
+      if (e.key === '/') {
+        const tag = document.activeElement?.tagName;
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
           e.preventDefault();
           searchInputRef.current?.focus();
+          announceToScreenReader('Foco movido a la barra de búsqueda de trámites.', 'polite');
         }
       }
     };
+
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [settings.keyboardShortcuts, announceToScreenReader]);
 
   // Filtrado de trámites en lenguaje natural (RF-03, RF-04)
   const normalizedQuery = normalizeSearchText(searchTerm);
@@ -141,22 +152,21 @@ export function DashboardTramites({ onSelectTramite }) {
       setTramiteAudioId(null);
     } else {
       setTramiteAudioId(tramite.id);
-      speakText(tramite.audioGuia);
+      speakText(tramite.audioGuia, { force: true });
     }
   };
 
   return (
     <div className="space-y-8">
-      
-      {/* 1. Encabezado Principal Accesible (H1) con Bienvenida */}
+      {/* 1. Encabezado Principal Accesible (H1) + Barra de Búsqueda con Foco Automático (RF-22) */}
       <section aria-labelledby="dashboard-heading" className="bg-white rounded-3xl border-2 border-slate-200 p-6 sm:p-8 shadow-sm">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-100 text-blue-900 text-xs font-black uppercase tracking-wider border border-blue-200">
-              <Sparkles className="w-3.5 h-3.5 text-blue-700" />
+              <Sparkles className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
               <span>Plataforma Ciudadana de Trámites Accesibles</span>
             </div>
-            
+
             <h1 id="dashboard-heading" className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
               Catálogo de Trámites Disponibles
             </h1>
@@ -167,7 +177,6 @@ export function DashboardTramites({ onSelectTramite }) {
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
-            {/* Botón para abrir el Glosario de Términos Burocráticos (RF-15) */}
             <button
               type="button"
               onClick={() => setIsGlosarioOpen(true)}
@@ -181,11 +190,26 @@ export function DashboardTramites({ onSelectTramite }) {
           </div>
         </div>
 
-        {/* 2. Buscador Accesible con Interpretación en Lenguaje Natural (RF-03, RF-04, RF-22) */}
-        <div className="mt-6">
-          <label htmlFor="search-tramites" className="block text-xs font-black text-slate-800 uppercase tracking-wider mb-2">
-            Buscar trámite por nombre o palabras cotidianas (Atajo: <kbd className="px-1.5 py-0.5 rounded bg-slate-200 font-mono text-[11px]">Alt+B</kbd> o <kbd className="px-1.5 py-0.5 rounded bg-slate-200 font-mono text-[11px]">/</kbd>):
-          </label>
+        {/* 2. Buscador Rápido con Foco Automático y Atajo de Teclado (RF-22) */}
+        <div className="mt-6 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="search-tramites" className="block text-xs font-black text-slate-800 uppercase tracking-wider">
+              Buscar trámite por nombre o palabras cotidianas:
+            </label>
+            <span
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-black border ${
+                isSearchFocused
+                  ? 'bg-emerald-100 text-emerald-950 border-emerald-400'
+                  : 'bg-slate-100 text-slate-800 border-slate-300'
+              }`}
+            >
+              <Keyboard className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>
+                Atajo de búsqueda: <kbd className="px-1 rounded bg-white border border-slate-400 font-mono">Alt+B</kbd> o <kbd className="px-1 rounded bg-white border border-slate-400 font-mono">/</kbd>
+              </span>
+            </span>
+          </div>
+
           <div className="relative">
             <Search className="w-5 h-5 text-slate-500 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
             <input
@@ -204,7 +228,7 @@ export function DashboardTramites({ onSelectTramite }) {
                 className="absolute right-3.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
                 aria-label="Limpiar búsqueda"
               >
-                <X className="w-5 h-5" />
+                <X className="w-5 h-5" aria-hidden="true" />
               </button>
             )}
           </div>
@@ -213,7 +237,7 @@ export function DashboardTramites({ onSelectTramite }) {
         </div>
       </section>
 
-      {/* 3. Lista de Trámites con Pictogramas y Audio (RF-13, RF-14, RF-23) */}
+      {/* 3. Lista de Trámites con Pictogramas y Audio */}
       <section aria-labelledby="catalog-list-heading">
         {searchTerm && filteredTramites.length > 1 && <p className="mb-3 p-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-950 text-sm" role="status" aria-live="polite">Encontramos varias opciones. ¿Cuál describe mejor lo que necesitas? Revisa los nombres y sus explicaciones para elegir.</p>}
         <h2 id="catalog-list-heading" className="text-xl font-black text-slate-900 mb-4 flex items-center justify-between">
@@ -226,8 +250,8 @@ export function DashboardTramites({ onSelectTramite }) {
         </h2>
 
         {filteredTramites.length === 0 ? (
-          <div className="bg-white rounded-2xl border-2 border-dashed border-slate-300 p-8 text-center space-y-3">
-            <HelpCircle className="w-12 h-12 text-slate-400 mx-auto" />
+          <div className="bg-white rounded-2xl border-2 border-dashed border-slate-300 p-8 text-center space-y-3" role="status">
+            <HelpCircle className="w-12 h-12 text-slate-400 mx-auto" aria-hidden="true" />
             <h3 className="text-lg font-bold text-slate-800">No encontramos trámites con esa palabra</h3>
             <p className="text-xs text-slate-700 max-w-md mx-auto">
               ¿Qué necesitas hacer? Prueba palabras como «beca», «matrícula», «exoneración» o «carnet», o elige una sugerencia.
@@ -257,8 +281,6 @@ export function DashboardTramites({ onSelectTramite }) {
                   className="bg-white rounded-3xl border-2 border-slate-200 hover:border-blue-500 shadow-sm hover:shadow-md transition-all p-6 flex flex-col justify-between gap-5 relative"
                 >
                   <div className="space-y-4">
-                    
-                    {/* Cabecera de la tarjeta con Pictograma e Institución */}
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3.5">
                         <div className="w-14 h-14 rounded-2xl bg-blue-100 text-blue-900 border-2 border-blue-200 flex items-center justify-center gap-0.5 shrink-0 shadow-xs" aria-hidden="true">
@@ -276,12 +298,10 @@ export function DashboardTramites({ onSelectTramite }) {
                       </div>
                     </div>
 
-                    {/* Descripción en Lenguaje Claro (RF-15) */}
                     <p className="text-xs sm:text-sm text-slate-700 font-medium leading-relaxed">
                       {settings.plainLanguage ? tramite.descripcionSencilla : tramite.descripcionCorta}
                     </p>
 
-                    {/* Requisitos breves con checkmarks */}
                     <div className="bg-slate-50 rounded-2xl p-3.5 border border-slate-200 space-y-1.5">
                       <span className="text-[11px] font-black uppercase text-slate-700 block">
                         Requisitos principales:
@@ -295,13 +315,9 @@ export function DashboardTramites({ onSelectTramite }) {
                         ))}
                       </ul>
                     </div>
-
                   </div>
 
-                  {/* Acciones de la Tarjeta: Audio-guía (RF-14) e Iniciar Trámite */}
                   <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100">
-                    
-                    {/* Botón de Audio Descriptivo bajo demanda (RF-14) */}
                     <button
                       type="button"
                       onClick={() => handlePlayAudioGuia(tramite)}
@@ -334,9 +350,7 @@ export function DashboardTramites({ onSelectTramite }) {
                       <span>{savedDraft ? `Continuar trámite (paso ${savedDraft.fase} de 5)` : 'Iniciar trámite'}</span>
                       <ArrowRight className="w-4 h-4" aria-hidden="true" />
                     </button>
-
                   </div>
-
                 </article>
               );
             })}
@@ -354,9 +368,9 @@ export function DashboardTramites({ onSelectTramite }) {
         )}
       </section>
 
-      {/* 4. Modal Accesible: Glosario Visual de Términos Burocráticos (RF-15) */}
+      {/* 4. Modal Glosario Visual */}
       {isGlosarioOpen && (
-        <div 
+        <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
@@ -366,7 +380,6 @@ export function DashboardTramites({ onSelectTramite }) {
           }}
         >
           <div className="w-full max-w-2xl bg-white rounded-3xl shadow-2xl border-2 border-slate-300 overflow-hidden flex flex-col max-h-[85vh]">
-            
             <div className="p-5 bg-amber-500 text-black flex items-center justify-between border-b-2 border-amber-600">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-black text-amber-300 flex items-center justify-center font-bold">
@@ -395,15 +408,11 @@ export function DashboardTramites({ onSelectTramite }) {
             <div className="p-6 overflow-y-auto space-y-4 text-slate-800 flex-1">
               {GLOSARIO_BUROCRATICO.map((item, idx) => (
                 <div key={idx} className="p-4 rounded-2xl bg-slate-50 border-2 border-slate-200 space-y-1.5">
-                  <h3 className="text-base font-black text-blue-900">
-                    {item.termino}
-                  </h3>
+                  <h3 className="text-base font-black text-blue-900">{item.termino}</h3>
                   <p className="text-xs sm:text-sm text-slate-800 font-medium leading-relaxed">
                     👉 <strong>¿Qué significa?</strong> {item.significadoClaro}
                   </p>
-                  <p className="text-xs text-slate-700 italic">
-                    💡 Ejemplo: {item.ejemplo}
-                  </p>
+                  <p className="text-xs text-slate-700 italic">💡 Ejemplo: {item.ejemplo}</p>
                 </div>
               ))}
             </div>
@@ -417,11 +426,9 @@ export function DashboardTramites({ onSelectTramite }) {
                 Entendido, cerrar glosario
               </button>
             </div>
-
           </div>
         </div>
       )}
-
     </div>
   );
 }
