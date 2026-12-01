@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+coverage/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.local
+
+# Logs and package-manager debug files
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Editor and operating-system files
+.idea/
+.DS_Store
+Thumbs.db
+
+# Project notes
+/gemini-code-1795054308500.md
+/readme_para_antigravity_tr_miteclaro.md
