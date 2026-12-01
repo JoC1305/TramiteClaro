@@ -53,6 +53,7 @@ export function DashboardTramites({ onSelectTramite }) {
   const { speakText, isSpeaking, stopSpeech, settings, announceToScreenReader } = useAccessibility();
   const { activeUser } = useUser();
   const [searchTerm, setSearchTerm] = useState('');
+  const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [catalogPage, setCatalogPage] = useState(0);
   const [isGlosarioOpen, setIsGlosarioOpen] = useState(false);
   const [tramiteAudioId, setTramiteAudioId] = useState(null);
@@ -217,6 +218,8 @@ export function DashboardTramites({ onSelectTramite }) {
               id="search-tramites"
               type="search"
               value={searchTerm}
+              onFocus={() => setIsSearchFocused(true)}
+              onBlur={() => setIsSearchFocused(false)}
               onChange={(e) => { setSearchTerm(e.target.value); setCatalogPage(0); }}
               placeholder="Ej. Beca, matrícula, exoneración, notas, carnet..."
               className="touch-target-min w-full pl-12 pr-10 py-3.5 rounded-2xl border-2 border-slate-300 focus:border-blue-700 focus:ring-4 focus:ring-blue-200 text-base font-bold transition-all text-slate-900"
