@@ -22,7 +22,12 @@ export function DemoTramiteModal({ isOpen, onClose }) {
 
   const [step, setStep] = useState(1);
   const [justificacion, setJustificacion] = useState('');
+  const [justificacionTouched, setJustificacionTouched] = useState(false);
+  const [confirmado, setConfirmado] = useState(false);
   const [enviado, setEnviado] = useState(false);
+  const justificacionError = justificacionTouched && justificacion.trim().length < 20
+    ? 'Escribe al menos 20 caracteres para explicar qué apoyo necesitas.'
+    : '';
 
   if (!isOpen) return null;
 
@@ -40,6 +45,8 @@ export function DemoTramiteModal({ isOpen, onClose }) {
 
   const handleFinalizar = (e) => {
     e.preventDefault();
+    setJustificacionTouched(true);
+    if (justificacion.trim().length < 20 || !confirmado) return;
     setEnviado(true);
     speakText('¡Trámite enviado exitosamente! Código de confirmación generado.');
   };
@@ -169,20 +176,24 @@ export function DemoTramiteModal({ isOpen, onClose }) {
               {/* Justificación o requerimiento */}
               <div className="space-y-1.5">
                 <label htmlFor="input-justificacion" className="block text-sm font-extrabold text-slate-900">
-                  ¿Para qué utilizarás la ayuda técnica o beca universitaria? <span className="text-rose-600">*</span>
+                  ¿Para qué utilizarás la ayuda técnica o beca universitaria? <span className="text-rose-700">— Obligatorio</span>
                 </label>
-                <p className="text-xs text-slate-700 font-medium">
+                <p id="justificacion-help" className="text-xs text-slate-700 font-medium">
                   💡 Explica brevemente qué herramientas o gastos necesitas cubrir (ej. transporte accesible, software lector de pantalla, medicamentos o libros).
                 </p>
                 <textarea
                   id="input-justificacion"
                   rows={3}
                   required
+                  minLength={20}
                   value={justificacion}
-                  onChange={(e) => setJustificacion(e.target.value)}
+                  onChange={(e) => { setJustificacion(e.target.value); setJustificacionTouched(true); }}
+                  aria-invalid={Boolean(justificacionError)}
+                  aria-describedby={justificacionError ? 'justificacion-error' : 'justificacion-help'}
                   placeholder="Ej. Requiero cubrir transporte accesible adaptado y la renovación de la licencia de lector de pantalla para mis clases de derecho."
                   className="w-full p-3 rounded-xl border-2 border-slate-300 focus:border-blue-700 focus:ring-4 focus:ring-blue-200 text-sm font-medium"
                 />
+                {justificacionError && <p id="justificacion-error" role="alert" className="text-sm font-semibold text-rose-700">{justificacionError}</p>}
               </div>
 
               {/* Confirmación rápida */}
@@ -191,7 +202,9 @@ export function DemoTramiteModal({ isOpen, onClose }) {
                   type="checkbox"
                   id="check-confirmar"
                   required
-                  defaultChecked
+                  checked={confirmado}
+                  onChange={(e) => setConfirmado(e.target.checked)}
+                  aria-required="true"
                   className="mt-1 w-5 h-5 rounded border-2 border-blue-600 text-blue-700"
                 />
                 <label htmlFor="check-confirmar" className="text-xs text-slate-800 font-bold select-none cursor-pointer">

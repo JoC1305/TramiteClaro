@@ -96,6 +96,13 @@ export function UserProvider({ children }) {
     return { ok: true, user };
   }, [users]);
 
+  const resetPassword = useCallback((email, password) => {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!users.some((user) => user.correo?.toLowerCase() === normalizedEmail)) return false;
+    setUsers((previous) => previous.map((user) => user.correo?.toLowerCase() === normalizedEmail ? { ...user, contrasena: password } : user));
+    return true;
+  }, [users]);
+
   // Actualizar datos del usuario activo (con simulación de guardado en segundo plano)
   const updateActiveUserData = useCallback((patch) => {
     setIsAutoSaving(true);
@@ -133,6 +140,7 @@ export function UserProvider({ children }) {
         activeUserId,
         switchUser,
         createUser,
+        resetPassword,
         updateActiveUserData,
         resetToInitialUsers,
         isAutoSaving,

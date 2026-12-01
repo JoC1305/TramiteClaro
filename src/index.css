@@ -26,12 +26,28 @@ html[data-text-size="normal"] {
 }
 
 html[data-text-size="large"] {
-  font-size: 18.4px; /* 115% */
+  font-size: 24px; /* 150% */
 }
 
 html[data-text-size="xlarge"] {
-  font-size: 20.8px; /* 130% */
+  font-size: 32px; /* 200% */
 }
+
+html { scroll-padding-top: 6rem; }
+
+.skip-link {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  z-index: 10000;
+  padding: 0.75rem 1rem;
+  color: #fff;
+  background: #123b75;
+  border: 2px solid #fff;
+  border-radius: 0.5rem;
+  transform: translateY(-150%);
+}
+.skip-link:focus { transform: translateY(0); }
 
 /* --- ESPACIADO Y LEGIBILIDAD AUMENTADA --- */
 html[data-spacing="true"] {
@@ -213,4 +229,22 @@ html[data-theme="daltonism"] .border-interactive {
 /* Botones y campos accesibles */
 button, input, select, textarea {
   touch-action: manipulation;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+html[data-reduced-motion="true"] *,
+html[data-reduced-motion="true"] *::before,
+html[data-reduced-motion="true"] *::after {
+  scroll-behavior: auto !important;
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
 }

@@ -34,6 +34,7 @@ export function AccessibilityMenu() {
     togglePlainLanguage,
     toggleFocusHighlight,
     toggleReadingGuide,
+    toggleReducedMotion,
     resetAccessibility,
     isSpeaking,
     speakText,
@@ -159,7 +160,7 @@ export function AccessibilityMenu() {
                 }`}
               >
                 <span className="text-lg font-black">A+</span>
-                <span className="mt-0.5">Grande (115%)</span>
+                <span className="mt-0.5">Grande (150%)</span>
               </button>
 
               <button
@@ -174,7 +175,7 @@ export function AccessibilityMenu() {
                 }`}
               >
                 <span className="text-xl font-black">A++</span>
-                <span className="mt-0.5">Extra (130%)</span>
+                <span className="mt-0.5">Muy grande (200%)</span>
               </button>
             </div>
           </section>
@@ -293,6 +294,16 @@ export function AccessibilityMenu() {
                   settings.plainLanguage ? 'translate-x-6' : 'translate-x-0'
                 }`}
               />
+            </button>
+          </section>
+
+          <section className="p-4 rounded-2xl bg-slate-50 border-2 border-slate-200 flex items-start justify-between gap-3">
+            <div className="space-y-1">
+              <h3 className="font-black text-sm text-slate-900">Reducir animaciones</h3>
+              <p className="text-xs text-slate-700 font-medium">Reduce movimientos y transiciones de la interfaz.</p>
+            </div>
+            <button type="button" onClick={toggleReducedMotion} role="switch" aria-checked={settings.reducedMotion} aria-label="Reducir animaciones" className={`touch-target-min relative inline-flex h-8 w-14 shrink-0 rounded-full border-2 border-transparent ${settings.reducedMotion ? 'bg-blue-800' : 'bg-slate-300'}`}>
+              <span className={`pointer-events-none inline-block h-7 w-7 rounded-full bg-white shadow transition transform ${settings.reducedMotion ? 'translate-x-6' : 'translate-x-0'}`} />
             </button>
           </section>
 

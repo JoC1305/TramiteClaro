@@ -8,7 +8,8 @@ const DEFAULT_SETTINGS = {
   spacing: false,           // boolean: line-height 1.8, increased letter spacing
   plainLanguage: true,      // boolean: simple explanations and visible examples
   focusHighlight: false,    // boolean: thick focus outlines & link underlines
-  readingGuide: false       // boolean: horizontal reading guide bar for cognitive focus
+  readingGuide: false,      // boolean: horizontal reading guide bar for cognitive focus
+  reducedMotion: false
 };
 
 const AccessibilityContext = createContext(null);
@@ -59,6 +60,7 @@ export function AccessibilityProvider({ children }) {
 
     // 5. Modo lenguaje claro
     root.setAttribute('data-plain-language', settings.plainLanguage ? 'true' : 'false');
+    root.setAttribute('data-reduced-motion', settings.reducedMotion ? 'true' : 'false');
 
   }, [settings]);
 
@@ -145,7 +147,7 @@ export function AccessibilityProvider({ children }) {
   // Actualizadores individuales
   const setTextSize = (textSize) => {
     setSettings(prev => ({ ...prev, textSize }));
-    const labels = { normal: '100% normal', large: '115% grande', xlarge: '130% extra grande' };
+    const labels = { normal: '100% normal', large: '150% grande', xlarge: '200% muy grande' };
     announceToScreenReader(`Tamaño de texto cambiado a ${labels[textSize] || textSize}`);
   };
 
@@ -189,6 +191,14 @@ export function AccessibilityProvider({ children }) {
       const next = !prev.readingGuide;
       announceToScreenReader(next ? 'Guía de lectura visual activada' : 'Guía de lectura visual desactivada');
       return { ...prev, readingGuide: next };
+    });
+  };
+
+  const toggleReducedMotion = () => {
+    setSettings(prev => {
+      const next = !prev.reducedMotion;
+      announceToScreenReader(next ? 'Reducir animaciones activado' : 'Reducir animaciones desactivado');
+      return { ...prev, reducedMotion: next };
     });
   };
 
@@ -243,6 +253,7 @@ export function AccessibilityProvider({ children }) {
         togglePlainLanguage,
         toggleFocusHighlight,
         toggleReadingGuide,
+        toggleReducedMotion,
         resetAccessibility,
         applyPreferences,
         isMenuOpen,

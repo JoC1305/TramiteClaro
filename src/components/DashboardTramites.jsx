@@ -28,12 +28,35 @@ const ICON_COMPONENTS = {
   CreditCard
 };
 
+const normalizeSearchText = (value = '') => value
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase()
+  .replace(/[^a-z0-9\s]/g, ' ')
+  .replace(/\s+/g, ' ')
+  .trim();
+
+const SEARCH_INTENTS = [
+  { phrases: ['ayuda economica', 'no puedo pagar', 'pagar mis estudios', 'apoyo economico', 'necesito ayuda', 'buscar una beca'], term: 'beca' },
+  { phrases: ['inscribirme', 'inscripcion', 'constancia de estudiante', 'estoy matriculado'], term: 'matricula' },
+  { phrases: ['notas', 'calificaciones', 'record academico', 'historial academico'], term: 'record' },
+  { phrases: ['perdi mi carnet', 'credencial', 'documento de identidad', 'carnet'], term: 'carnet' }
+];
+
+const SEARCH_SUGGESTIONS = [
+  { label: 'Beca o apoyo económico', query: 'beca' },
+  { label: 'Certificado de matrícula', query: 'matricula' },
+  { label: 'Exoneración de matrícula', query: 'exoneracion' },
+  { label: 'Carnet estudiantil', query: 'carnet' }
+];
+
 export function DashboardTramites({ onSelectTramite }) {
   const { speakText, isSpeaking, stopSpeech, settings } = useAccessibility();
   const { activeUser } = useUser();
   const [searchTerm, setSearchTerm] = useState('');
   const [isGlosarioOpen, setIsGlosarioOpen] = useState(false);
   const [tramiteAudioId, setTramiteAudioId] = useState(null);
+  const [voiceMessage, setVoiceMessage] = useState('');
   const searchInputRef = useRef(null);
 
   // Atajo de teclado: presionar Alt + B para enfocar la barra de búsqueda (RF-22)
@@ -51,15 +74,41 @@ export function DashboardTramites({ onSelectTramite }) {
   }, []);
 
   // Filtrado de trámites en lenguaje natural (RF-03, RF-04)
-  const filteredTramites = TRAMITES_CATALOGO.filter(t => {
-    const query = searchTerm.toLowerCase();
-    return (
-      t.titulo.toLowerCase().includes(query) ||
-      t.descripcionCorta.toLowerCase().includes(query) ||
-      t.categoria.toLowerCase().includes(query) ||
-      t.descripcionSencilla.toLowerCase().includes(query)
-    );
+  const normalizedQuery = normalizeSearchText(searchTerm);
+  const matchingIntent = SEARCH_INTENTS.find(({ phrases }) => phrases.some((phrase) => normalizedQuery.includes(phrase)));
+  const effectiveQuery = matchingIntent?.term || normalizedQuery;
+  const ignoredWords = new Set(['quiero', 'necesito', 'solicitar', 'solicito', 'tramite', 'hacer', 'para', 'por', 'favor', 'como', 'puedo', 'obtener', 'sacar', 'un', 'una', 'el', 'la', 'de', 'mi', 'me', 'que', 'del']);
+  const usefulTerms = effectiveQuery.split(' ').filter((term) => term.length > 2 && !ignoredWords.has(term));
+  const filteredTramites = TRAMITES_CATALOGO.filter((tramite) => {
+    if (!effectiveQuery) return true;
+    const searchableText = normalizeSearchText([
+      tramite.titulo,
+      tramite.descripcionCorta,
+      tramite.categoria,
+      tramite.descripcionSencilla,
+      ...(tramite.requisitos || [])
+    ].join(' '));
+    return searchableText.includes(effectiveQuery) || usefulTerms.some((term) => searchableText.includes(term));
   });
+
+  const startVoiceSearch = () => {
+    const SpeechRecognitionApi = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognitionApi) {
+      setVoiceMessage('La búsqueda por voz no está disponible en este navegador. Escribe tu consulta en el campo de búsqueda.');
+      searchInputRef.current?.focus();
+      return;
+    }
+    const recognition = new SpeechRecognitionApi();
+    recognition.lang = 'es-EC';
+    recognition.onresult = (event) => {
+      const transcript = event.results[0][0].transcript.trim();
+      setSearchTerm(transcript);
+      setVoiceMessage(`Entendí: «${transcript}». ${normalizeSearchText(transcript) ? 'Revisa las opciones o sugerencias que aparecen debajo.' : 'No alcancé a reconocer la consulta; intenta otra vez o escríbela.'}`);
+    };
+    recognition.onerror = () => setVoiceMessage('No pudimos reconocer la voz. Puedes escribir la consulta.');
+    recognition.start();
+    setVoiceMessage('Escuchando. Di el nombre del trámite o explica qué necesitas.');
+  };
 
   const handlePlayAudioGuia = (tramite) => {
     if (isSpeaking && tramiteAudioId === tramite.id) {
@@ -134,11 +183,14 @@ export function DashboardTramites({ onSelectTramite }) {
               </button>
             )}
           </div>
+          <button type="button" onClick={startVoiceSearch} className="touch-target-min mt-3 px-4 py-2 rounded-xl border-2 border-slate-300 bg-white text-slate-900 font-bold" aria-label="Buscar trámite por voz">🎙️ Buscar por voz</button>
+          {voiceMessage && <p role="status" aria-live="polite" className="mt-2 text-sm font-semibold text-blue-900">{voiceMessage}</p>}
         </div>
       </section>
 
       {/* 3. Lista de Trámites con Pictogramas y Audio (RF-13, RF-14, RF-23) */}
       <section aria-labelledby="catalog-list-heading">
+        {searchTerm && filteredTramites.length > 1 && <p className="mb-3 p-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-950 text-sm" role="status" aria-live="polite">Encontramos varias opciones. ¿Cuál describe mejor lo que necesitas? Revisa los nombres y sus explicaciones para elegir.</p>}
         <h2 id="catalog-list-heading" className="text-xl font-black text-slate-900 mb-4 flex items-center justify-between">
           <span>Trámites Institucionales ({filteredTramites.length})</span>
           {searchTerm && (
@@ -153,8 +205,11 @@ export function DashboardTramites({ onSelectTramite }) {
             <HelpCircle className="w-12 h-12 text-slate-400 mx-auto" />
             <h3 className="text-lg font-bold text-slate-800">No encontramos trámites con esa palabra</h3>
             <p className="text-xs text-slate-700 max-w-md mx-auto">
-              Intenta buscar con términos más sencillos como "beca", "estudios", "matrícula" o revisa el Glosario de términos.
+              ¿Qué necesitas hacer? Prueba palabras como «beca», «matrícula», «exoneración» o «carnet», o elige una sugerencia.
             </p>
+            <div className="flex flex-wrap justify-center gap-2" aria-label="Sugerencias de búsqueda">
+              {SEARCH_SUGGESTIONS.map((suggestion) => <button key={suggestion.query} type="button" onClick={() => { setSearchTerm(suggestion.query); setVoiceMessage(''); }} className="touch-target-min px-3 py-2 rounded-xl border-2 border-blue-300 bg-blue-50 text-blue-950 font-bold text-xs">{suggestion.label}</button>)}
+            </div>
             <button
               type="button"
               onClick={() => setSearchTerm('')}

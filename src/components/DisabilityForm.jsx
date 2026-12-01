@@ -28,6 +28,41 @@ const ICON_MAP = {
   MessageSquare: MessageSquare
 };
 
+const getDisabilityFormErrors = (data) => {
+  const nextErrors = {};
+  const cedula = (data.cedula || '').trim();
+  const nombres = (data.nombres || '').trim();
+  if (!/^\d{10}$/.test(cedula)) nextErrors.cedula = {
+    fieldLabel: 'Cédula de Identidad',
+    message: !cedula ? 'La cédula es obligatoria y debe tener exactamente 10 dígitos.' : 'La cédula debe contener exactamente 10 dígitos numéricos, sin guiones ni espacios.',
+    howToFix: 'Verifica los 10 números de tu cédula ecuatoriana.'
+  };
+  if (!nombres || nombres.length < 3 || !/^[\p{L} ]+$/u.test(nombres)) nextErrors.nombres = {
+    fieldLabel: 'Nombres y Apellidos completos',
+    message: !nombres || nombres.length < 3 ? 'Escribe al menos 3 letras para tus nombres.' : 'Los nombres solo pueden contener letras y espacios.',
+    howToFix: 'Escribe tus nombres y apellidos sin números ni símbolos.'
+  };
+  if (!data.tieneDiscapacidad) nextErrors.tieneDiscapacidad = {
+    fieldLabel: 'Pregunta: ¿Posee alguna condición de discapacidad?',
+    message: 'Selecciona una opción para continuar.',
+    howToFix: 'Marca Sí, No o Prefiero no especificar.'
+  };
+  if (data.tieneDiscapacidad === 'si' && data.tiposDiscapacidad.length === 0) nextErrors.tiposDiscapacidad = {
+    fieldLabel: 'Tipo de discapacidad',
+    message: 'Selecciona al menos un tipo de discapacidad.',
+    howToFix: 'Marca una o más casillas que correspondan.'
+  };
+  if (data.porcentajeDiscapacidad !== '' && data.porcentajeDiscapacidad !== null) {
+    const percentage = Number(data.porcentajeDiscapacidad);
+    if (!Number.isInteger(percentage) || percentage < 0 || percentage > 100) nextErrors.porcentajeDiscapacidad = {
+      fieldLabel: 'Porcentaje de discapacidad',
+      message: 'El porcentaje debe ser un número entero entre 0 y 100.',
+      howToFix: 'Corrige el valor o deja el campo vacío si no tienes carnet.'
+    };
+  }
+  return nextErrors;
+};
+
 export function DisabilityForm({ onNextStep, onGoToStep }) {
   const { activeUser, updateActiveUserData, isAutoSaving, lastSavedTime } = useUser();
   const { settings, speakText, stopSpeech, isSpeaking } = useAccessibility();
@@ -44,6 +79,7 @@ export function DisabilityForm({ onNextStep, onGoToStep }) {
   });
 
   const [errors, setErrors] = useState({});
+  const [hasSubmitted, setHasSubmitted] = useState(false);
   const [successToast, setSuccessToast] = useState(false);
 
   // Referencias a los campos para salto de foco accesible
@@ -68,7 +104,14 @@ export function DisabilityForm({ onNextStep, onGoToStep }) {
       carnetNumero: activeUser.carnetNumero || ''
     });
     setErrors({});
+    setHasSubmitted(false);
   }, [activeUser.id]);
+
+  const updateFormData = (patch) => {
+    const nextData = { ...formData, ...patch };
+    setFormData(nextData);
+    if (hasSubmitted || Object.keys(errors).length) setErrors(getDisabilityFormErrors(nextData));
+  };
 
   // Guardado automático en debouncing para persistencia fluida
   useEffect(() => {
@@ -87,63 +130,11 @@ export function DisabilityForm({ onNextStep, onGoToStep }) {
 
   // Validación accesible
   const validateForm = () => {
-    const newErrors = {};
-
-    // 1. Cédula
-    if (!formData.cedula || formData.cedula.trim() === '') {
-      newErrors.cedula = {
-        fieldLabel: 'Cédula de Identidad',
-        message: 'El número de cédula es obligatorio para asociar tus trámites.',
-        howToFix: 'Escribe tu cédula ecuatoriana de 10 dígitos numéricos.'
-      };
-    } else if (!/^\d{10}$/.test(formData.cedula.trim())) {
-      newErrors.cedula = {
-        fieldLabel: 'Cédula de Identidad',
-        message: `La cédula ingresada tiene ${formData.cedula.trim().length} caracteres y debe tener exactamente 10 dígitos numéricos.`,
-        howToFix: 'Verifica los 10 números de tu cédula ecuatoriana sin guiones ni espacios.'
-      };
-    }
-
-    // 2. Nombres
-    if (!formData.nombres || formData.nombres.trim().length < 3) {
-      newErrors.nombres = {
-        fieldLabel: 'Nombres y Apellidos completos',
-        message: 'Debes registrar al menos un nombre y un apellido válidos.',
-        howToFix: 'Escribe tus nombres y apellidos tal como constan en tu documento de identidad.'
-      };
-    }
-
-    // 3. ¿Tiene discapacidad?
-    if (!formData.tieneDiscapacidad) {
-      newErrors.tieneDiscapacidad = {
-        fieldLabel: 'Pregunta: ¿Posee alguna condición de discapacidad?',
-        message: 'Selecciona una opción para saber si requieres apoyos de accesibilidad en tus trámites.',
-        howToFix: 'Marca "Sí", "No" o "Prefiero no especificar" en las opciones siguientes.'
-      };
-    }
-
-    // Si marca "Sí", validar que seleccione al menos un tipo
-    if (formData.tieneDiscapacidad === 'si' && formData.tiposDiscapacidad.length === 0) {
-      newErrors.tiposDiscapacidad = {
-        fieldLabel: 'Tipo de discapacidad',
-        message: 'Indicaste que posees condición de discapacidad pero no seleccionaste ningún tipo.',
-        howToFix: 'Marca al menos una de las casillas: Visual, Auditiva, Motora, Cognitiva o Del habla.'
-      };
-    }
-
-    // 4. Porcentaje (opcional, pero si se llena debe ser de 0 a 100)
-    if (formData.porcentajeDiscapacidad !== '' && formData.porcentajeDiscapacidad !== null) {
-      const num = Number(formData.porcentajeDiscapacidad);
-      if (isNaN(num) || num < 0 || num > 100) {
-        newErrors.porcentajeDiscapacidad = {
-          fieldLabel: 'Porcentaje de discapacidad',
-          message: `El valor ingresado (${formData.porcentajeDiscapacidad}%) es inválido. Debe estar estrictamente entre 0% y 100%.`,
-          howToFix: 'Escribe un número entre 0 y 100 o deja el campo vacío si no posees carnet todavía.'
-        };
-      }
-    }
-
+    setHasSubmitted(true);
+    const newErrors = getDisabilityFormErrors(formData);
     setErrors(newErrors);
+    const firstError = Object.keys(newErrors)[0];
+    if (firstError) requestAnimationFrame(() => handleFocusField(firstError));
     return Object.keys(newErrors).length === 0;
   };
 
@@ -169,13 +160,11 @@ export function DisabilityForm({ onNextStep, onGoToStep }) {
   };
 
   const toggleDisabilityType = (typeId) => {
-    setFormData(prev => {
-      const exists = prev.tiposDiscapacidad.includes(typeId);
-      const nextTypes = exists
-        ? prev.tiposDiscapacidad.filter(id => id !== typeId)
-        : [...prev.tiposDiscapacidad, typeId];
-      return { ...prev, tiposDiscapacidad: nextTypes };
-    });
+    const exists = formData.tiposDiscapacidad.includes(typeId);
+    const nextTypes = exists
+      ? formData.tiposDiscapacidad.filter(id => id !== typeId)
+      : [...formData.tiposDiscapacidad, typeId];
+    updateFormData({ tiposDiscapacidad: nextTypes });
   };
 
   const handleReadSection = () => {
@@ -242,7 +231,7 @@ export function DisabilityForm({ onNextStep, onGoToStep }) {
                 htmlFor="input-cedula" 
                 className="block text-sm font-extrabold text-slate-900"
               >
-                Cédula de Identidad / Pasaporte <span className="text-rose-600" aria-hidden="true">*</span>
+                Cédula de Identidad <span className="text-rose-700">— Obligatorio</span>
               </label>
 
               {settings.plainLanguage && (
@@ -259,9 +248,10 @@ export function DisabilityForm({ onNextStep, onGoToStep }) {
                 inputMode="numeric"
                 maxLength={10}
                 value={formData.cedula}
-                onChange={(e) => setFormData({ ...formData, cedula: e.target.value.replace(/\D/g, '') })}
-                aria-describedby={settings.plainLanguage ? 'help-cedula' : undefined}
+                onChange={(e) => updateFormData({ cedula: e.target.value })}
+                aria-describedby={errors.cedula ? 'error-cedula' : settings.plainLanguage ? 'help-cedula' : undefined}
                 aria-invalid={Boolean(errors.cedula)}
+                aria-required="true"
                 className={`touch-target-min w-full px-3.5 py-2.5 rounded-xl border-2 text-base font-bold transition-all ${
                   errors.cedula
                     ? 'border-rose-600 bg-rose-50/50 text-rose-950 focus:ring-4 focus:ring-rose-300'
@@ -271,7 +261,7 @@ export function DisabilityForm({ onNextStep, onGoToStep }) {
               />
 
               {errors.cedula && (
-                <p className="text-xs font-bold text-rose-700 flex items-center gap-1 mt-1" role="alert">
+                <p id="error-cedula" className="text-xs font-bold text-rose-700 flex items-center gap-1 mt-1" role="alert">
                   <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span>{errors.cedula.message}</span>
                 </p>
@@ -284,7 +274,7 @@ export function DisabilityForm({ onNextStep, onGoToStep }) {
                 htmlFor="input-nombres" 
                 className="block text-sm font-extrabold text-slate-900"
               >
-                Nombres y Apellidos Completos <span className="text-rose-600" aria-hidden="true">*</span>
+                Nombres y Apellidos Completos <span className="text-rose-700">— Obligatorio</span>
               </label>
 
               {settings.plainLanguage && (
@@ -299,9 +289,10 @@ export function DisabilityForm({ onNextStep, onGoToStep }) {
                 name="nombres"
                 type="text"
                 value={formData.nombres}
-                onChange={(e) => setFormData({ ...formData, nombres: e.target.value })}
-                aria-describedby={settings.plainLanguage ? 'help-nombres' : undefined}
+                onChange={(e) => updateFormData({ nombres: e.target.value })}
+                aria-describedby={errors.nombres ? 'error-nombres' : settings.plainLanguage ? 'help-nombres' : undefined}
                 aria-invalid={Boolean(errors.nombres)}
+                aria-required="true"
                 className={`touch-target-min w-full px-3.5 py-2.5 rounded-xl border-2 text-base font-bold transition-all ${
                   errors.nombres
                     ? 'border-rose-600 bg-rose-50/50 text-rose-950 focus:ring-4 focus:ring-rose-300'
@@ -311,7 +302,7 @@ export function DisabilityForm({ onNextStep, onGoToStep }) {
               />
 
               {errors.nombres && (
-                <p className="text-xs font-bold text-rose-700 flex items-center gap-1 mt-1" role="alert">
+                <p id="error-nombres" className="text-xs font-bold text-rose-700 flex items-center gap-1 mt-1" role="alert">
                   <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span>{errors.nombres.message}</span>
                 </p>
@@ -325,9 +316,11 @@ export function DisabilityForm({ onNextStep, onGoToStep }) {
           ref={fieldRefs.tieneDiscapacidad}
           tabIndex={-1}
           className="bg-white p-5 sm:p-6 rounded-2xl border-2 border-slate-200 shadow-sm space-y-4 focus:outline-none"
+          aria-describedby={errors.tieneDiscapacidad ? 'error-condicion' : undefined}
+          aria-invalid={Boolean(errors.tieneDiscapacidad)}
         >
           <legend className="text-lg font-black text-slate-900 px-2">
-            2. ¿Posee alguna condición de discapacidad o requiere apoyos de accesibilidad? <span className="text-rose-600" aria-hidden="true">*</span>
+            2. ¿Posee alguna condición de discapacidad o requiere apoyos de accesibilidad? <span className="text-rose-700">— Obligatorio</span>
           </legend>
 
           {settings.plainLanguage && (
@@ -350,7 +343,8 @@ export function DisabilityForm({ onNextStep, onGoToStep }) {
                 name="tieneDiscapacidad"
                 value="si"
                 checked={formData.tieneDiscapacidad === 'si'}
-                onChange={() => setFormData({ ...formData, tieneDiscapacidad: 'si' })}
+                onChange={() => updateFormData({ tieneDiscapacidad: 'si' })}
+                aria-required="true" aria-invalid={Boolean(errors.tieneDiscapacidad)}
                 className="w-5 h-5 text-blue-700 border-2 border-slate-400 focus:ring-2 focus:ring-blue-600"
               />
               <span className="font-extrabold text-base text-slate-900">Sí, poseo discapacidad</span>
@@ -369,7 +363,8 @@ export function DisabilityForm({ onNextStep, onGoToStep }) {
                 name="tieneDiscapacidad"
                 value="no"
                 checked={formData.tieneDiscapacidad === 'no'}
-                onChange={() => setFormData({ ...formData, tieneDiscapacidad: 'no', tiposDiscapacidad: [], porcentajeDiscapacidad: '', carnetNumero: '' })}
+                onChange={() => updateFormData({ tieneDiscapacidad: 'no', tiposDiscapacidad: [], porcentajeDiscapacidad: '', carnetNumero: '' })}
+                aria-required="true" aria-invalid={Boolean(errors.tieneDiscapacidad)}
                 className="w-5 h-5 text-blue-700 border-2 border-slate-400 focus:ring-2 focus:ring-blue-600"
               />
               <span className="font-extrabold text-base text-slate-900">No poseo discapacidad</span>
@@ -388,7 +383,8 @@ export function DisabilityForm({ onNextStep, onGoToStep }) {
                 name="tieneDiscapacidad"
                 value="no_especifica"
                 checked={formData.tieneDiscapacidad === 'no_especifica'}
-                onChange={() => setFormData({ ...formData, tieneDiscapacidad: 'no_especifica', tiposDiscapacidad: [], porcentajeDiscapacidad: '', carnetNumero: '' })}
+                onChange={() => updateFormData({ tieneDiscapacidad: 'no_especifica', tiposDiscapacidad: [], porcentajeDiscapacidad: '', carnetNumero: '' })}
+                aria-required="true" aria-invalid={Boolean(errors.tieneDiscapacidad)}
                 className="w-5 h-5 text-blue-700 border-2 border-slate-400 focus:ring-2 focus:ring-blue-600"
               />
               <span className="font-extrabold text-base text-slate-900">Prefiero no especificar</span>
@@ -396,7 +392,7 @@ export function DisabilityForm({ onNextStep, onGoToStep }) {
           </div>
 
           {errors.tieneDiscapacidad && (
-            <p className="text-xs font-bold text-rose-700 flex items-center gap-1 mt-1" role="alert">
+            <p id="error-condicion" className="text-xs font-bold text-rose-700 flex items-center gap-1 mt-1" role="alert">
               <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{errors.tieneDiscapacidad.message}</span>
             </p>
@@ -408,10 +404,13 @@ export function DisabilityForm({ onNextStep, onGoToStep }) {
           <fieldset 
             ref={fieldRefs.tiposDiscapacidad}
             tabIndex={-1}
-            className="bg-white p-5 sm:p-6 rounded-2xl border-2 border-blue-200 shadow-sm space-y-4 focus:outline-none"
+              className="bg-white p-5 sm:p-6 rounded-2xl border-2 border-blue-200 shadow-sm space-y-4 focus:outline-none"
+              aria-describedby={errors.tiposDiscapacidad ? 'error-tipos-discapacidad' : undefined}
+              aria-invalid={Boolean(errors.tiposDiscapacidad)}
           >
             <legend className="text-lg font-black text-slate-900 px-2 flex items-center gap-2">
               <span>3. Tipo(s) de discapacidad</span>
+              <span className="text-xs font-bold text-rose-700">— Obligatorio</span>
               <span className="text-xs font-bold px-2 py-0.5 rounded bg-blue-100 text-blue-900">
                 Selección múltiple permitida
               </span>
@@ -466,7 +465,7 @@ export function DisabilityForm({ onNextStep, onGoToStep }) {
             </div>
 
             {errors.tiposDiscapacidad && (
-              <p className="text-xs font-bold text-rose-700 flex items-center gap-1 mt-2" role="alert">
+              <p id="error-tipos-discapacidad" className="text-xs font-bold text-rose-700 flex items-center gap-1 mt-2" role="alert">
                 <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>{errors.tiposDiscapacidad.message}</span>
               </p>
@@ -481,7 +480,7 @@ export function DisabilityForm({ onNextStep, onGoToStep }) {
                 id="input-descripcion"
                 rows={2}
                 value={formData.descripcionDiscapacidad}
-                onChange={(e) => setFormData({ ...formData, descripcionDiscapacidad: e.target.value })}
+                onChange={(e) => updateFormData({ descripcionDiscapacidad: e.target.value })}
                 className="w-full p-3 rounded-xl border-2 border-slate-300 text-sm focus:border-blue-700 focus:ring-4 focus:ring-blue-200"
                 placeholder="Ej. Uso de silla de ruedas manual, requiero rampas y material impreso en macrotipo."
               />
@@ -503,7 +502,7 @@ export function DisabilityForm({ onNextStep, onGoToStep }) {
                   htmlFor="input-porcentaje" 
                   className="block text-sm font-extrabold text-slate-900"
                 >
-                  Porcentaje de Discapacidad (0% a 100%)
+                  Porcentaje de Discapacidad (0% a 100%) — Opcional
                 </label>
 
                 {settings.plainLanguage && (
@@ -520,8 +519,8 @@ export function DisabilityForm({ onNextStep, onGoToStep }) {
                     min={0}
                     max={100}
                     value={formData.porcentajeDiscapacidad}
-                    onChange={(e) => setFormData({ ...formData, porcentajeDiscapacidad: e.target.value })}
-                    aria-describedby={settings.plainLanguage ? 'help-porcentaje' : undefined}
+                    onChange={(e) => updateFormData({ porcentajeDiscapacidad: e.target.value })}
+                    aria-describedby={errors.porcentajeDiscapacidad ? 'error-porcentaje' : settings.plainLanguage ? 'help-porcentaje' : undefined}
                     aria-invalid={Boolean(errors.porcentajeDiscapacidad)}
                     className={`touch-target-min w-full px-3.5 py-2.5 rounded-xl border-2 text-base font-bold pr-12 transition-all ${
                       errors.porcentajeDiscapacidad
@@ -536,7 +535,7 @@ export function DisabilityForm({ onNextStep, onGoToStep }) {
                 </div>
 
                 {errors.porcentajeDiscapacidad && (
-                  <p className="text-xs font-bold text-rose-700 flex items-center gap-1 mt-1" role="alert">
+                  <p id="error-porcentaje" className="text-xs font-bold text-rose-700 flex items-center gap-1 mt-1" role="alert">
                     <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>{errors.porcentajeDiscapacidad.message}</span>
                   </p>
@@ -549,7 +548,7 @@ export function DisabilityForm({ onNextStep, onGoToStep }) {
                   htmlFor="input-carnet" 
                   className="block text-sm font-extrabold text-slate-900"
                 >
-                  Número de Carnet CONADIS / Código MSP (Opcional)
+                  Número de Carnet CONADIS / Código MSP — Opcional
                 </label>
 
                 {settings.plainLanguage && (
@@ -563,7 +562,7 @@ export function DisabilityForm({ onNextStep, onGoToStep }) {
                   id="input-carnet"
                   type="text"
                   value={formData.carnetNumero}
-                  onChange={(e) => setFormData({ ...formData, carnetNumero: e.target.value })}
+                  onChange={(e) => updateFormData({ carnetNumero: e.target.value })}
                   aria-describedby={settings.plainLanguage ? 'help-carnet' : undefined}
                   className="touch-target-min w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-300 focus:border-blue-700 focus:ring-4 focus:ring-blue-200 text-base font-bold"
                   placeholder="Ej. CONADIS-17-098234"

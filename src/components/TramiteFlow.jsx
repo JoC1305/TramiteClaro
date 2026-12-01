@@ -3,6 +3,7 @@ import {
   ArrowLeft, 
   ArrowRight, 
   Upload, 
+  Camera,
   FileText, 
   CheckCircle2, 
   AlertCircle, 
@@ -20,7 +21,8 @@ import {
   Sparkles,
   FileBadge,
   Check,
-  RefreshCw
+  RefreshCw,
+  Trash2
 } from 'lucide-react';
 import { useAccessibility } from '../context/AccessibilityContext';
 import { useUser } from '../context/UserContext';
@@ -42,6 +44,15 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
   const [fileUploaded, setFileUploaded] = useState(null);
   const [isExtracting, setIsExtracting] = useState(false);
   const [extractionCompleted, setExtractionCompleted] = useState(false);
+  const [uploadError, setUploadError] = useState('');
+  const [blurSimulation, setBlurSimulation] = useState(false);
+  const [uploadedFiles, setUploadedFiles] = useState([]);
+  const hasExtractedDocument = uploadedFiles.some((file) => file.status === 'extraído');
+  const hasUnreadableFiles = uploadedFiles.some((file) => file.status === 'error');
+  const canContinueToForm = hasExtractedDocument && !hasUnreadableFiles;
+  const [isCameraOpen, setIsCameraOpen] = useState(false);
+  const [isCameraStarting, setIsCameraStarting] = useState(false);
+  const [cameraError, setCameraError] = useState('');
 
   // Datos del formulario
   const [formData, setFormData] = useState({
@@ -66,6 +77,9 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
   const [comprobanteCodigo, setComprobanteCodigo] = useState('');
 
   const fileInputRef = useRef(null);
+  const cameraInputRef = useRef(null);
+  const cameraVideoRef = useRef(null);
+  const cameraStreamRef = useRef(null);
   const fieldRefs = {
     cedula: useRef(null),
     nombres: useRef(null),
@@ -83,25 +97,149 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
     { field: 'motivo', question: '¿Para qué trámite o necesidad requieres este certificado?' }
   ];
 
-  // Simular extracción asistida inteligente de datos del documento (RF-06)
-  const handleFileUpload = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  useEffect(() => () => {
+    cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+  }, []);
 
-    setFileUploaded(file);
+  useEffect(() => {
+    if (isCameraOpen && cameraStreamRef.current && cameraVideoRef.current) {
+      cameraVideoRef.current.srcObject = cameraStreamRef.current;
+    }
+  }, [isCameraOpen, isCameraStarting]);
+
+  const stopCamera = () => {
+    cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+    cameraStreamRef.current = null;
+    setIsCameraOpen(false);
+    setIsCameraStarting(false);
+  };
+
+  const openCamera = async () => {
+    setCameraError('');
+    setIsCameraOpen(true);
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setIsCameraOpen(false);
+      cameraInputRef.current?.click();
+      setCameraError('Este navegador no ofrece cámara en vivo. Si estás en un teléfono compatible, puedes tomar la foto desde el selector; en PC prueba Chrome o Edge en localhost o HTTPS.');
+      return;
+    }
+    setIsCameraStarting(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      cameraStreamRef.current = stream;
+      if (cameraVideoRef.current) cameraVideoRef.current.srcObject = stream;
+      setIsCameraStarting(false);
+    } catch (error) {
+      setIsCameraStarting(false);
+      setIsCameraOpen(false);
+      const message = error.name === 'NotAllowedError'
+        ? 'No se autorizó el acceso a la cámara. Permite la cámara para este sitio en el navegador y vuelve a intentarlo.'
+        : error.name === 'NotFoundError'
+          ? 'No encontramos una cámara conectada a este dispositivo.'
+          : 'No pudimos iniciar la cámara. Comprueba que esté conectada y que otra aplicación no la esté usando.';
+      setCameraError(message);
+    }
+  };
+
+  const captureCameraPhoto = () => {
+    const video = cameraVideoRef.current;
+    if (!video?.videoWidth || !video?.videoHeight) {
+      setCameraError('La cámara todavía se está iniciando. Espera un momento e inténtalo otra vez.');
+      return;
+    }
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1, 1920 / Math.max(video.videoWidth, video.videoHeight));
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    const context = canvas.getContext('2d');
+    if (!context) {
+      setCameraError('No pudimos procesar la imagen capturada. Inténtalo de nuevo.');
+      return;
+    }
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        setCameraError('No pudimos crear la foto. Comprueba la cámara e inténtalo de nuevo.');
+        return;
+      }
+      const photo = new File([blob], `foto-documento-${Date.now()}.jpg`, { type: 'image/jpeg' });
+      processUploadedFile(photo);
+      stopCamera();
+    }, 'image/jpeg', 0.9);
+  };
+
+  // Simular extracción asistida inteligente de datos del documento (RF-06)
+  const processUploadedFile = (file, resetInput = () => {}) => {
+    if (!file) return;
+    const uploadId = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    const addToUploadedFiles = (status, error = '') => setUploadedFiles((previous) => [
+      ...previous,
+      { id: uploadId, name: file.name, size: file.size, status, error }
+    ]);
+    const updateUploadedFile = (status, error = '') => setUploadedFiles((previous) => previous.map((item) => (
+      item.id === uploadId ? { ...item, status, error } : item
+    )));
+    addToUploadedFiles('validando');
+    setUploadError('');
+    setExtractionCompleted(hasExtractedDocument);
+    const allowedTypes = ['application/pdf', 'image/jpeg', 'image/png'];
+    const extension = file.name.split('.').pop()?.toLowerCase();
+    const allowedExtension = ['pdf', 'jpg', 'jpeg', 'png'].includes(extension);
+    if ((!allowedTypes.includes(file.type) && !(file.type === '' && allowedExtension)) || !allowedExtension || file.size === 0 || file.size > 5 * 1024 * 1024) {
+      setIsExtracting(false);
+      const message = ((!allowedTypes.includes(file.type) && !(file.type === '' && allowedExtension)) || !allowedExtension)
+        ? 'Este formato no se puede leer. Selecciona un archivo PDF, JPG o PNG.'
+        : file.size === 0
+          ? 'El archivo está vacío. Selecciona otro documento o toma una nueva foto.'
+          : 'El archivo supera 5 MB. Reduce su tamaño o toma una foto más ligera.';
+      updateUploadedFile('error', message);
+      setUploadError(message);
+      resetInput();
+      return;
+    }
+    if ((blurSimulation && file.type.startsWith('image/')) || /borros|ilegible|blur/i.test(file.name)) {
+      const message = 'La imagen está borrosa o el texto no se distingue; el OCR no puede leerla. Limpia la cámara, mejora la iluminación y toma otra foto enfocada.';
+      updateUploadedFile('error', message);
+      setUploadError(message);
+      setBlurSimulation(false);
+      resetInput();
+      return;
+    }
+
+    updateUploadedFile('procesando');
     setIsExtracting(true);
 
     setTimeout(() => {
       setIsExtracting(false);
       setExtractionCompleted(true);
-      // Precarga automática sin entrada redundante (WCAG 3.3.7)
+      setFileUploaded({ id: uploadId, name: file.name, size: file.size });
+      updateUploadedFile('extraído');
+      // Extracción simulada asociada al documento seleccionado; los datos siguen siendo editables.
       setFormData(prev => ({
         ...prev,
-        cedula: prev.cedula || '1723456789',
-        nombres: prev.nombres || activeUser.nombres
+        cedula: prev.cedula || (activeUser.cedula || '1723456789'),
+        nombres: prev.nombres || (activeUser.nombres || file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '))
       }));
       speakText('Documento verificado con éxito. Los datos de tu cédula han sido extraídos y precargados en el formulario.');
     }, 1200);
+  };
+
+  const handleFileUpload = (e) => processUploadedFile(e.target.files?.[0], () => { e.target.value = ''; });
+
+  const removeUploadedFile = (uploadId) => {
+    const removedFile = uploadedFiles.find((file) => file.id === uploadId);
+    const isCurrentExtractedFile = fileUploaded?.id === uploadId;
+    const remainingFiles = uploadedFiles.filter((file) => file.id !== uploadId);
+    setUploadedFiles(remainingFiles);
+    if (removedFile?.status === 'error' && uploadError === removedFile.error) {
+      setUploadError(remainingFiles.filter((file) => file.status === 'error').pop()?.error || '');
+    }
+    if (isCurrentExtractedFile) {
+      const anotherExtractedFile = remainingFiles.find((file) => file.status === 'extraído');
+      setFileUploaded(anotherExtractedFile ? { id: anotherExtractedFile.id, name: anotherExtractedFile.name, size: anotherExtractedFile.size } : null);
+      setExtractionCompleted(Boolean(anotherExtractedFile));
+      if (!anotherExtractedFile) setUploadError('Eliminaste el único documento procesado. Adjunta otro y espera a que se extraigan los datos para continuar.');
+    }
   };
 
   // Asistente conversacional de IA: responder y confirmar (RF-17, RF-18)
@@ -122,15 +260,49 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
         howToFix: 'Escribe tu cédula ecuatoriana sin guiones.'
       };
     }
-    if (!formData.nombres || formData.nombres.trim().length < 3) {
+    const fullName = (formData.nombres || '').trim();
+    if (fullName.length < 3 || !/^[\p{L} ]+$/u.test(fullName)) {
       errs.nombres = {
         fieldLabel: 'Nombres Completos',
-        message: 'El campo de nombres es obligatorio.',
-        howToFix: 'Ingresa tus nombres y apellidos tal como constan en tu cédula.'
+        message: !fullName ? 'El campo de nombres es obligatorio.' : 'Usa solo letras y espacios en los nombres.',
+        howToFix: 'Ingresa tus nombres y apellidos tal como constan en tu cédula, sin números ni símbolos.'
       };
     }
+    if (!formData.semestre) errs.semestre = {
+      fieldLabel: 'Nivel o Semestre Cursado',
+      message: 'Selecciona tu nivel o semestre.',
+      howToFix: 'Elige el semestre que cursas actualmente.'
+    };
+    if (!formData.motivo) errs.motivo = {
+      fieldLabel: 'Motivo o Finalidad del Trámite',
+      message: 'Selecciona el motivo de la solicitud.',
+      howToFix: 'Elige una de las opciones disponibles.'
+    };
     setFormErrors(errs);
+    if (Object.keys(errs).length) requestAnimationFrame(() => fieldRefs[Object.keys(errs)[0]]?.current?.focus());
     return Object.keys(errs).length === 0;
+  };
+
+  const updateField = (field, value) => {
+    setFormData(prev => ({ ...prev, [field]: value }));
+    const next = { ...formErrors };
+    if (field === 'cedula') {
+      if (!/^\d{10}$/.test(value.trim())) next.cedula = { fieldLabel: 'Cédula de Identidad', message: value ? 'Debe contener exactamente 10 dígitos numéricos.' : 'Este dato es obligatorio.', howToFix: 'Escribe tu cédula ecuatoriana sin guiones.' };
+      else delete next.cedula;
+    }
+    if (field === 'nombres') {
+      if (value.trim().length < 3 || !/^[\p{L} ]+$/u.test(value.trim())) next.nombres = { fieldLabel: 'Nombres Completos', message: value.trim().length < 3 ? 'Escribe al menos 3 caracteres.' : 'Usa solo letras y espacios, sin números ni símbolos.', howToFix: 'Ingresa tus nombres y apellidos tal como constan en tu cédula.' };
+      else delete next.nombres;
+    }
+    if (field === 'semestre') {
+      if (!value) next.semestre = { fieldLabel: 'Nivel o Semestre Cursado', message: 'Selecciona tu nivel o semestre.', howToFix: 'Elige el semestre que cursas actualmente.' };
+      else delete next.semestre;
+    }
+    if (field === 'motivo') {
+      if (!value) next.motivo = { fieldLabel: 'Motivo o Finalidad del Trámite', message: 'Selecciona el motivo de la solicitud.', howToFix: 'Elige una de las opciones disponibles.' };
+      else delete next.motivo;
+    }
+    setFormErrors(next);
   };
 
   const handleNextStepFromForm = () => {
@@ -308,51 +480,132 @@ ESTADO DE ACCESIBILIDAD:
           </div>
 
           {/* Control de Carga Accesible por Teclado (RF-24, WCAG 2.5.7 - Sin exigir arrastrar y soltar) */}
-          <div className="p-6 rounded-2xl border-2 border-dashed border-blue-400 bg-blue-50/50 text-center space-y-4">
+          <div className="p-5 sm:p-7 rounded-2xl border-2 border-slate-200 bg-slate-50 space-y-5">
             <input
               ref={fileInputRef}
               type="file"
               id="file-upload"
               accept=".pdf,image/png,image/jpeg"
               onChange={handleFileUpload}
+              disabled={isExtracting}
               className="sr-only"
             />
+            <input
+              ref={cameraInputRef}
+              type="file"
+              id="camera-upload"
+              accept="image/png,image/jpeg"
+              capture="environment"
+              onChange={handleFileUpload}
+              disabled={isExtracting}
+              className="sr-only"
+              tabIndex={-1}
+              aria-hidden="true"
+            />
 
-            <div className="w-16 h-16 rounded-2xl bg-blue-100 text-blue-800 flex items-center justify-center mx-auto border border-blue-300">
-              <Upload className="w-8 h-8" aria-hidden="true" />
+            <div className="text-center space-y-1">
+              <h3 className="text-lg font-black text-slate-900">¿Cómo quieres adjuntar el documento?</h3>
+              <p className="text-sm text-slate-700">Elige una opción. Ambas verifican el tamaño y el formato.</p>
             </div>
 
-            <div className="space-y-1">
-              <label 
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-3xl mx-auto">
+              <label
                 htmlFor="file-upload"
-                className="touch-target-min inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-blue-800 hover:bg-blue-900 text-white font-black text-sm cursor-pointer shadow-md focus:ring-4 focus:ring-amber-400"
+                className={`group min-h-36 p-5 rounded-2xl border-2 border-blue-300 bg-white hover:border-blue-700 hover:bg-blue-50 cursor-pointer flex flex-col items-center justify-center text-center gap-2 shadow-sm focus-within:ring-4 focus-within:ring-amber-300 ${isExtracting ? 'opacity-50 pointer-events-none' : ''}`}
               >
-                <span>Examinar archivo desde mi equipo</span>
+                <span className="w-12 h-12 rounded-xl bg-blue-100 text-blue-800 flex items-center justify-center group-hover:bg-blue-200"><Upload className="w-6 h-6" aria-hidden="true" /></span>
+                <span className="font-black text-blue-950">Examinar archivos</span>
+                <span className="text-xs text-slate-600">Selecciona un PDF, JPG o PNG de tu equipo</span>
               </label>
-              <p className="text-xs text-slate-700 font-semibold block pt-1">
-                Formatos permitidos: PDF, JPG o PNG (máximo 5MB). Operable con teclado (<kbd>Enter</kbd> o <kbd>Espacio</kbd>).
-              </p>
-            </div>
-
-            {/* Simulación rápida con 1 clic para demostración */}
-            <div className="pt-2">
               <button
                 type="button"
+                onClick={openCamera}
+                disabled={isExtracting}
+                className="group min-h-36 p-5 rounded-2xl border-2 border-teal-300 bg-white hover:border-teal-700 hover:bg-teal-50 disabled:opacity-50 disabled:cursor-not-allowed flex flex-col items-center justify-center text-center gap-2 shadow-sm focus-visible:outline focus-visible:outline-3 focus-visible:outline-amber-400"
+                aria-label="Abrir cámara para tomar una foto del documento"
+              >
+                <span className="w-12 h-12 rounded-xl bg-teal-100 text-teal-800 flex items-center justify-center group-hover:bg-teal-200"><Camera className="w-6 h-6" aria-hidden="true" /></span>
+                <span className="font-black text-teal-950">Usar la cámara</span>
+                <span className="text-xs text-slate-600">Toma una foto del documento ahora</span>
+              </button>
+            </div>
+            <p className="text-xs text-slate-600 text-center">Archivos de hasta 5 MB. En PC, permite el acceso a la cámara y abre TrámiteClaro desde localhost o HTTPS.</p>
+
+            <section aria-labelledby="uploaded-files-heading" className="max-w-3xl mx-auto w-full rounded-2xl border border-slate-200 bg-white p-4">
+              <div className="flex items-center justify-between gap-3 mb-3">
+                <h4 id="uploaded-files-heading" className="font-black text-slate-900">Archivos adjuntos</h4>
+                <span className="text-xs text-slate-600">{uploadedFiles.length} {uploadedFiles.length === 1 ? 'archivo' : 'archivos'}</span>
+              </div>
+              {uploadedFiles.length === 0 ? (
+                <p className="text-sm text-slate-600">Todavía no has añadido archivos.</p>
+              ) : (
+                <ul className="space-y-2" aria-live="polite">
+                  {uploadedFiles.map((uploaded) => {
+                    const statusLabel = uploaded.status === 'extraído' ? 'Datos extraídos' : uploaded.status === 'procesando' ? 'Extrayendo datos…' : uploaded.status === 'error' ? 'No se pudo leer' : 'Revisando archivo…';
+                    const statusStyle = uploaded.status === 'extraído' ? 'bg-emerald-100 text-emerald-900' : uploaded.status === 'error' ? 'bg-rose-100 text-rose-900' : 'bg-amber-100 text-amber-950';
+                    const sizeLabel = uploaded.size < 1024 * 1024 ? `${Math.max(1, Math.round(uploaded.size / 1024))} KB` : `${(uploaded.size / (1024 * 1024)).toFixed(1)} MB`;
+                    return (
+                      <li key={uploaded.id} className="flex items-center gap-3 rounded-xl border border-slate-200 p-3">
+                        <FileText className="w-5 h-5 shrink-0 text-blue-800" aria-hidden="true" />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-bold text-sm text-slate-900" title={uploaded.name}>{uploaded.name}</p>
+                          <p className="text-xs text-slate-600">{sizeLabel}</p>
+                          {uploaded.error && <p className="text-xs text-rose-800 mt-1">{uploaded.error}</p>}
+                        </div>
+                        <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${statusStyle}`} role="status">{statusLabel}</span>
+                        <button type="button" onClick={() => removeUploadedFile(uploaded.id)} disabled={uploaded.status === 'procesando' || uploaded.status === 'validando'} className="touch-target-min shrink-0 rounded-lg border border-slate-300 px-2 text-rose-800 hover:bg-rose-50 disabled:opacity-40" aria-label={`Eliminar archivo ${uploaded.name}`} title={`Eliminar ${uploaded.name}`}>
+                          <Trash2 className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+
+            {/* Simulación rápida con 1 clic para demostración */}
+            <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
+              <button type="button" disabled={isExtracting} onClick={() => { setBlurSimulation(true); setUploadError('Prueba de borrosidad activada. Ahora selecciona una imagen para ver el mensaje de diagnóstico.'); }} className="touch-target-min text-xs font-bold text-amber-900 underline disabled:opacity-50">Probar alerta de imagen borrosa</button>
+              <button
+                type="button"
+                disabled={isExtracting}
                 onClick={() => {
-                  setFileUploaded({ name: 'cedula_identidad_mendoza.pdf' });
-                  setIsExtracting(true);
-                  setTimeout(() => {
-                    setIsExtracting(false);
-                    setExtractionCompleted(true);
-                    setFormData(prev => ({ ...prev, cedula: '1723456789', nombres: activeUser.nombres }));
-                  }, 800);
+                  const demoFile = new File(['documento de identidad de demostración'], 'cedula_identidad_mendoza.pdf', { type: 'application/pdf' });
+                  processUploadedFile(demoFile);
                 }}
-                className="text-xs font-bold text-blue-700 underline hover:text-blue-900"
+                className="touch-target-min text-xs font-bold text-blue-700 underline hover:text-blue-900"
               >
                 O usar documento guardado en perfil: "{activeUser.nombres.split(' ')[0]}_Cedula.pdf"
               </button>
             </div>
+            {uploadError && <p className="p-4 rounded-xl bg-rose-50 border-2 border-rose-300 text-rose-900 font-bold text-sm" role="alert" aria-live="assertive">{uploadError}</p>}
+            {cameraError && <p className="p-4 rounded-xl bg-rose-50 border-2 border-rose-300 text-rose-900 font-bold text-sm" role="alert" aria-live="assertive">{cameraError}</p>}
           </div>
+
+          {isCameraOpen && (
+              <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm p-4 flex items-center justify-center" role="dialog" aria-modal="true" aria-labelledby="camera-dialog-title" onKeyDown={(event) => { if (event.key === 'Escape') stopCamera(); }}>
+              <div className="w-full max-w-2xl rounded-3xl bg-white border-2 border-slate-300 shadow-2xl overflow-hidden">
+                <div className="p-4 sm:p-5 bg-slate-900 text-white flex items-center justify-between gap-3">
+                  <div>
+                    <h3 id="camera-dialog-title" className="text-lg font-black">Toma una foto del documento</h3>
+                    <p className="text-sm text-slate-200">Centra la cédula y procura tener buena iluminación.</p>
+                  </div>
+                  <button type="button" onClick={stopCamera} className="touch-target-min px-4 rounded-xl border border-white/50 font-bold hover:bg-white/10">Cerrar</button>
+                </div>
+                <div className="p-4 sm:p-6 space-y-4">
+                  <div className="relative overflow-hidden rounded-2xl bg-black border-2 border-slate-300 aspect-video flex items-center justify-center">
+                    <video ref={cameraVideoRef} autoPlay playsInline muted aria-label="Vista previa de la cámara" className="w-full h-full object-contain" />
+                    {isCameraStarting && <p className="absolute text-white font-bold" role="status" aria-live="polite">Esperando permiso e iniciando cámara…</p>}
+                  </div>
+                  {cameraError && <p role="alert" className="text-sm font-bold text-rose-800">{cameraError}</p>}
+                  <div className="flex flex-col-reverse sm:flex-row justify-end gap-3">
+                    <button type="button" onClick={stopCamera} className="touch-target-min px-5 py-3 rounded-xl border-2 border-slate-300 text-slate-800 font-bold">Cancelar</button>
+                    <button type="button" onClick={captureCameraPhoto} disabled={isCameraStarting} className="touch-target-min px-5 py-3 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white font-black inline-flex items-center justify-center gap-2"><Camera className="w-5 h-5" aria-hidden="true" />Capturar foto</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Estado de la Extracción Asistida (RF-06, RF-07) */}
           {isExtracting && (
@@ -389,12 +642,15 @@ ESTADO DE ACCESIBILIDAD:
             <button
               type="button"
               onClick={() => setFase(3)}
-              className="touch-target-min px-6 py-3.5 rounded-xl bg-blue-800 hover:bg-blue-900 text-white font-black text-sm flex items-center gap-2 shadow-md focus:ring-4 focus:ring-amber-400"
+              disabled={isExtracting || !canContinueToForm}
+              aria-describedby={isExtracting || !canContinueToForm ? 'document-required-message' : undefined}
+              className="touch-target-min px-6 py-3.5 rounded-xl bg-blue-800 hover:bg-blue-900 disabled:bg-slate-400 disabled:cursor-not-allowed text-white font-black text-sm flex items-center gap-2 shadow-md focus:ring-4 focus:ring-amber-400"
             >
-              <span>Continuar al Formulario</span>
-              <ArrowRight className="w-4 h-4" />
+              <span>{isExtracting ? 'Extrayendo datos…' : hasUnreadableFiles ? 'Elimina archivos con error' : !hasExtractedDocument ? 'Carga un documento legible' : 'Continuar al Formulario'}</span>
+              {!isExtracting && canContinueToForm && <ArrowRight className="w-4 h-4" />}
             </button>
           </div>
+          {(isExtracting || !canContinueToForm) && <p id="document-required-message" className="text-sm text-amber-950 font-semibold text-right" role="status" aria-live="polite">{isExtracting ? 'Espera a que termine la extracción para continuar.' : hasUnreadableFiles && hasExtractedDocument ? 'Hay archivos que no se pudieron procesar. Elimínalos para continuar con el documento ya extraído.' : hasUnreadableFiles ? 'Elimina los archivos que no se pudieron procesar y adjunta uno legible para continuar.' : uploadedFiles.length === 0 ? 'Adjunta un documento y espera a que sus datos se extraigan correctamente para continuar.' : 'Ninguno de los archivos adjuntos se ha podido leer. Sube uno legible y espera a que sus datos se extraigan.'}</p>}
         </section>
       )}
 
@@ -417,19 +673,21 @@ ESTADO DE ACCESIBILIDAD:
                 {/* Campo Cédula */}
                 <div className="space-y-1.5">
                   <label htmlFor="input-flow-cedula" className="block text-xs font-black text-slate-800 uppercase tracking-wider">
-                    Cédula de Identidad <span className="text-rose-600">*</span>
+                    Cédula de Identidad <span className="text-rose-700">— Obligatorio</span>
                   </label>
                   <input
                     ref={fieldRefs.cedula}
                     id="input-flow-cedula"
                     type="text"
                     value={formData.cedula}
-                    onChange={(e) => setFormData({ ...formData, cedula: e.target.value.replace(/\D/g, '') })}
+                    onChange={(e) => updateField('cedula', e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    aria-invalid={Boolean(formErrors.cedula)} aria-describedby={formErrors.cedula ? 'error-cedula' : 'help-cedula'} inputMode="numeric" autoComplete="username"
                     className="touch-target-min w-full px-4 py-2.5 rounded-xl border-2 border-slate-300 focus:border-blue-700 focus:ring-4 focus:ring-blue-200 font-bold text-base"
                     placeholder="1723456789"
                   />
+                  <p id="help-cedula" className="text-xs text-slate-600">Escribe 10 dígitos, sin guiones.</p>
                   {formErrors.cedula && (
-                    <p className="text-xs font-bold text-rose-700 flex items-center gap-1" role="alert">
+                    <p id="error-cedula" className="text-xs font-bold text-rose-700 flex items-center gap-1" role="alert">
                       <AlertCircle className="w-4 h-4" /> {formErrors.cedula.message}
                     </p>
                   )}
@@ -438,23 +696,26 @@ ESTADO DE ACCESIBILIDAD:
                 {/* Campo Nombres */}
                 <div className="space-y-1.5">
                   <label htmlFor="input-flow-nombres" className="block text-xs font-black text-slate-800 uppercase tracking-wider">
-                    Nombres y Apellidos Completos <span className="text-rose-600">*</span>
+                    Nombres y Apellidos Completos <span className="text-rose-700">— Obligatorio</span>
                   </label>
                   <input
                     ref={fieldRefs.nombres}
                     id="input-flow-nombres"
                     type="text"
                     value={formData.nombres}
-                    onChange={(e) => setFormData({ ...formData, nombres: e.target.value })}
+                    onChange={(e) => updateField('nombres', e.target.value)}
+                    aria-invalid={Boolean(formErrors.nombres)} aria-describedby={formErrors.nombres ? 'error-nombres' : 'help-nombres'} autoComplete="name"
                     className="touch-target-min w-full px-4 py-2.5 rounded-xl border-2 border-slate-300 focus:border-blue-700 focus:ring-4 focus:ring-blue-200 font-bold text-base"
                     placeholder="Nombres completos"
                   />
+                  <p id="help-nombres" className="text-xs text-slate-600">Confirma el nombre que aparece en tu documento.</p>
+                  {formErrors.nombres && <p id="error-nombres" role="alert" className="text-xs font-bold text-rose-700">{formErrors.nombres.message} {formErrors.nombres.howToFix}</p>}
                 </div>
 
                 {/* Campo Carrera */}
                 <div className="space-y-1.5">
                   <label htmlFor="input-flow-carrera" className="block text-xs font-black text-slate-800 uppercase tracking-wider">
-                    Carrera Universitaria
+                    Carrera Universitaria <span className="text-slate-600">— Opcional</span>
                   </label>
                   <input
                     ref={fieldRefs.carrera}
@@ -462,22 +723,27 @@ ESTADO DE ACCESIBILIDAD:
                     type="text"
                     value={formData.carrera}
                     onChange={(e) => setFormData({ ...formData, carrera: e.target.value })}
+                    aria-describedby="help-carrera"
                     className="touch-target-min w-full px-4 py-2.5 rounded-xl border-2 border-slate-300 focus:border-blue-700 font-bold text-sm"
                   />
+                  <p id="help-carrera" className="text-xs text-slate-600">Puedes dejar este dato como está o corregirlo.</p>
                 </div>
 
                 {/* Campo Semestre */}
                 <div className="space-y-1.5">
                   <label htmlFor="input-flow-semestre" className="block text-xs font-black text-slate-800 uppercase tracking-wider">
-                    Nivel o Semestre Cursado
+                    Nivel o Semestre Cursado <span className="text-rose-700">— Obligatorio</span>
                   </label>
                   <select
                     ref={fieldRefs.semestre}
                     id="input-flow-semestre"
+                    required
                     value={formData.semestre}
-                    onChange={(e) => setFormData({ ...formData, semestre: e.target.value })}
-                    className="touch-target-min w-full px-4 py-2.5 rounded-xl border-2 border-slate-300 focus:border-blue-700 font-bold text-sm bg-white"
+                    onChange={(e) => updateField('semestre', e.target.value)}
+                    aria-invalid={Boolean(formErrors.semestre)} aria-describedby={formErrors.semestre ? 'error-semestre' : 'help-semestre'}
+                    className={`touch-target-min w-full px-4 py-2.5 rounded-xl border-2 focus:border-blue-700 font-bold text-sm bg-white ${formErrors.semestre ? 'border-rose-600' : 'border-slate-300'}`}
                   >
+                    <option value="">Selecciona tu nivel o semestre</option>
                     <option value="1er Semestre">1er Semestre</option>
                     <option value="2do Semestre">2do Semestre</option>
                     <option value="3er Semestre">3er Semestre</option>
@@ -487,25 +753,30 @@ ESTADO DE ACCESIBILIDAD:
                     <option value="7mo Semestre">7mo Semestre</option>
                     <option value="8vo Semestre">8vo Semestre</option>
                   </select>
+                  <p id={formErrors.semestre ? 'error-semestre' : 'help-semestre'} className={`text-xs ${formErrors.semestre ? 'text-rose-700 font-bold' : 'text-slate-600'}`} role={formErrors.semestre ? 'alert' : undefined}>{formErrors.semestre?.message || 'Elige el nivel que cursas actualmente.'}</p>
                 </div>
 
                 {/* Campo Motivo */}
                 <div className="space-y-1.5">
                   <label htmlFor="input-flow-motivo" className="block text-xs font-black text-slate-800 uppercase tracking-wider">
-                    Motivo o Finalidad del Trámite
+                    Motivo o Finalidad del Trámite <span className="text-rose-700">— Obligatorio</span>
                   </label>
                   <select
                     ref={fieldRefs.motivo}
                     id="input-flow-motivo"
+                    required
                     value={formData.motivo}
-                    onChange={(e) => setFormData({ ...formData, motivo: e.target.value })}
-                    className="touch-target-min w-full px-4 py-2.5 rounded-xl border-2 border-slate-300 focus:border-blue-700 font-bold text-sm bg-white"
+                    onChange={(e) => updateField('motivo', e.target.value)}
+                    aria-invalid={Boolean(formErrors.motivo)} aria-describedby={formErrors.motivo ? 'error-motivo' : 'help-motivo'}
+                    className={`touch-target-min w-full px-4 py-2.5 rounded-xl border-2 focus:border-blue-700 font-bold text-sm bg-white ${formErrors.motivo ? 'border-rose-600' : 'border-slate-300'}`}
                   >
+                    <option value="">Selecciona el motivo de la solicitud</option>
                     <option value="Trámite de Beca o Descuento">Trámite de Beca o Descuento</option>
                     <option value="Pasantías o Prácticas Preprofesionales">Pasantías o Prácticas Preprofesionales</option>
                     <option value="Seguro Médico / IESS">Seguro Médico / IESS</option>
                     <option value="Uso Personal o Familiar">Uso Personal o Familiar</option>
                   </select>
+                  <p id={formErrors.motivo ? 'error-motivo' : 'help-motivo'} className={`text-xs ${formErrors.motivo ? 'text-rose-700 font-bold' : 'text-slate-600'}`} role={formErrors.motivo ? 'alert' : undefined}>{formErrors.motivo?.message || 'Selecciona para qué necesitas el trámite.'}</p>
                 </div>
               </div>
 
