@@ -41,12 +41,13 @@ export const TRAMITES_CATALOGO = [
     descripcionCorta: 'Documento oficial que certifica que eres estudiante regular legalmente matriculado en el semestre en curso.',
     descripcionSencilla: 'Una hoja oficial que demuestra que estás estudiando en la universidad en este ciclo académico.',
     icono: 'GraduationCap',
+    pictograma: '🎓',
     colorTema: 'blue',
     tiempoEstimado: '3 minutos',
     requisitos: [
       'Cédula de identidad (PDF o imagen legible).',
-      'Estar registrado en el período académico activo.',
-      'No registrar impedimentos administrativos o adeudos.'
+      'Tener matrícula en el período actual.',
+      'No tener pagos pendientes ni problemas administrativos.'
     ],
     audioGuia: 'Este trámite te permite obtener tu Certificado de Matrícula oficial. Solo necesitas adjuntar tu cédula y confirmar tus datos personales. El certificado se genera de inmediato en formato PDF accesible.',
     camposRequeridos: [
@@ -66,12 +67,13 @@ export const TRAMITES_CATALOGO = [
     descripcionCorta: 'Subsidio económico mensual y asignación de ayudas técnicas para estudiantes con discapacidad o situación de vulnerabilidad.',
     descripcionSencilla: 'Apoyo de dinero y herramientas (computadoras adaptadas, transporte) para estudiantes que lo necesitan.',
     icono: 'Award',
+    pictograma: '💰',
     colorTema: 'emerald',
     tiempoEstimado: '5 minutos',
     requisitos: [
       'Cédula de identidad o pasaporte.',
-      'Carnet CONADIS o certificado médico MSP (si aplica).',
-      'Breve justificación de los requerimientos de accesibilidad.'
+      'Carnet de discapacidad o certificado médico (si lo tienes).',
+      'Explica brevemente qué apoyo necesitas para estudiar.'
     ],
     audioGuia: 'Trámite de postulación a Beca de Inclusión. Te guiaremos paso a paso para solicitar ayuda económica y adaptaciones académicas. Si ya registraste tu carnet CONADIS, tus datos se completarán solos.',
     camposRequeridos: [
@@ -91,11 +93,12 @@ export const TRAMITES_CATALOGO = [
     descripcionCorta: 'Aplicación del 100% de gratuidad y descuento en aranceles conforme a la Ley Orgánica de Discapacidades.',
     descripcionSencilla: 'Trámite para que no te cobren matrícula ni valores por estudiar si tienes carnet de discapacidad.',
     icono: 'FileCheck',
+    pictograma: '🧾',
     colorTema: 'amber',
     tiempoEstimado: '4 minutos',
     requisitos: [
-      'Carnet CONADIS o informe oficial MSP.',
-      'Cédula de identidad ecuatoriana vigente.'
+      'Carnet de discapacidad o informe médico oficial.',
+      'Cédula ecuatoriana que no esté vencida.'
     ],
     audioGuia: 'Solicitud de exoneración total de aranceles. La ley te garantiza educación sin cobro de matrícula si tienes discapacidad. Tus datos serán cruzados con el MSP de forma inmediata.',
     camposRequeridos: [
@@ -114,11 +117,12 @@ export const TRAMITES_CATALOGO = [
     descripcionCorta: 'Emisión de carnet universitario con relieve Braille, chip de proximidad NFC y código QR para ingreso preferencial a campus.',
     descripcionSencilla: 'Credencial de estudiante especial con puntitos Braille y chip para entrar a la universidad sin filas.',
     icono: 'CreditCard',
+    pictograma: '🎫',
     colorTema: 'indigo',
     tiempoEstimado: '3 minutos',
     requisitos: [
       'Cédula de identidad.',
-      'Fotografía digital o captura asistida de rostro.'
+      'Una fotografía digital de tu rostro.'
     ],
     audioGuia: 'Trámite de emisión de Carnet Universitario Accesible con relieve Braille y chip de paso rápido. Solo confirma tus datos y el campus donde estudias.',
     camposRequeridos: [

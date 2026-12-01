@@ -54,10 +54,28 @@ export function DashboardTramites({ onSelectTramite }) {
   const { speakText, isSpeaking, stopSpeech, settings } = useAccessibility();
   const { activeUser } = useUser();
   const [searchTerm, setSearchTerm] = useState('');
+  const [catalogPage, setCatalogPage] = useState(0);
   const [isGlosarioOpen, setIsGlosarioOpen] = useState(false);
   const [tramiteAudioId, setTramiteAudioId] = useState(null);
   const [voiceMessage, setVoiceMessage] = useState('');
+  const [savedDrafts, setSavedDrafts] = useState({});
   const searchInputRef = useRef(null);
+
+  useEffect(() => {
+    try {
+      const drafts = {};
+      TRAMITES_CATALOGO.forEach((tramite) => {
+        const key = `tramiteclaro-progress-${activeUser.cedula || activeUser.id || 'demo'}-${tramite.codigo}`;
+        const saved = localStorage.getItem(key);
+        if (!saved) return;
+        const progress = JSON.parse(saved);
+        if (progress && !progress.completed && Number.isInteger(progress.fase)) drafts[tramite.codigo] = progress;
+      });
+      setSavedDrafts(drafts);
+    } catch {
+      setSavedDrafts({});
+    }
+  }, [activeUser.id, activeUser.cedula]);
 
   // Atajo de teclado: presionar Alt + B para enfocar la barra de búsqueda (RF-22)
   useEffect(() => {
@@ -90,6 +108,13 @@ export function DashboardTramites({ onSelectTramite }) {
     ].join(' '));
     return searchableText.includes(effectiveQuery) || usefulTerms.some((term) => searchableText.includes(term));
   });
+  const pageSize = 2;
+  const pageCount = Math.max(1, Math.ceil(filteredTramites.length / pageSize));
+  const visibleTramites = filteredTramites.slice(catalogPage * pageSize, (catalogPage + 1) * pageSize);
+
+  useEffect(() => {
+    setCatalogPage((page) => Math.min(page, pageCount - 1));
+  }, [pageCount]);
 
   const startVoiceSearch = () => {
     const SpeechRecognitionApi = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -168,14 +193,14 @@ export function DashboardTramites({ onSelectTramite }) {
               id="search-tramites"
               type="search"
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              onChange={(e) => { setSearchTerm(e.target.value); setCatalogPage(0); }}
               placeholder="Ej. Beca, matrícula, exoneración, notas, carnet..."
               className="touch-target-min w-full pl-12 pr-10 py-3.5 rounded-2xl border-2 border-slate-300 focus:border-blue-700 focus:ring-4 focus:ring-blue-200 text-base font-bold transition-all text-slate-900"
             />
             {searchTerm && (
               <button
                 type="button"
-                onClick={() => setSearchTerm('')}
+                onClick={() => { setSearchTerm(''); setCatalogPage(0); }}
                 className="absolute right-3.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
                 aria-label="Limpiar búsqueda"
               >
@@ -212,17 +237,19 @@ export function DashboardTramites({ onSelectTramite }) {
             </div>
             <button
               type="button"
-              onClick={() => setSearchTerm('')}
+              onClick={() => { setSearchTerm(''); setCatalogPage(0); }}
               className="touch-target-min px-4 py-2 rounded-xl bg-blue-700 text-white font-bold text-xs"
             >
               Ver todos los trámites
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {filteredTramites.map((tramite) => {
+          <>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5" aria-live="polite">
+            {visibleTramites.map((tramite) => {
               const IconComp = ICON_COMPONENTS[tramite.icono] || FileText;
               const isPlayingThis = isSpeaking && tramiteAudioId === tramite.id;
+              const savedDraft = savedDrafts[tramite.codigo];
 
               return (
                 <article
@@ -234,8 +261,9 @@ export function DashboardTramites({ onSelectTramite }) {
                     {/* Cabecera de la tarjeta con Pictograma e Institución */}
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3.5">
-                        <div className="w-14 h-14 rounded-2xl bg-blue-100 text-blue-900 border-2 border-blue-200 flex items-center justify-center shrink-0 shadow-xs" aria-hidden="true">
-                          <IconComp className="w-8 h-8" />
+                        <div className="w-14 h-14 rounded-2xl bg-blue-100 text-blue-900 border-2 border-blue-200 flex items-center justify-center gap-0.5 shrink-0 shadow-xs" aria-hidden="true">
+                          <span className="text-xl">{tramite.pictograma}</span>
+                          <IconComp className="w-5 h-5" />
                         </div>
                         <div>
                           <span className="text-[11px] font-black uppercase tracking-wider text-slate-700 block">
@@ -297,13 +325,13 @@ export function DashboardTramites({ onSelectTramite }) {
                       )}
                     </button>
 
-                    {/* Botón para iniciar el trámite paso a paso */}
+                    {/* Botón para iniciar o reanudar el trámite */}
                     <button
                       type="button"
                       onClick={() => onSelectTramite(tramite)}
                       className="touch-target-min px-5 py-2.5 rounded-xl bg-blue-800 hover:bg-blue-900 text-white font-black text-xs sm:text-sm flex items-center gap-2 shadow-sm transition-all focus:ring-4 focus:ring-amber-400"
                     >
-                      <span>Iniciar trámite</span>
+                      <span>{savedDraft ? `Continuar trámite (paso ${savedDraft.fase} de 5)` : 'Iniciar trámite'}</span>
                       <ArrowRight className="w-4 h-4" aria-hidden="true" />
                     </button>
 
@@ -313,6 +341,16 @@ export function DashboardTramites({ onSelectTramite }) {
               );
             })}
           </div>
+          <nav className="mt-5 flex items-center justify-between rounded-xl border border-slate-200 bg-white p-3" aria-label="Páginas de trámites">
+            <button type="button" onClick={() => setCatalogPage(page => Math.max(0, page - 1))} disabled={catalogPage === 0} className="touch-target-min rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold text-slate-800 disabled:opacity-50">
+              Trámites anteriores
+            </button>
+            <p className="text-sm font-bold text-slate-800" aria-live="polite">Página {catalogPage + 1} de {pageCount}. Se muestran hasta {pageSize} opciones.</p>
+            <button type="button" onClick={() => setCatalogPage(page => Math.min(pageCount - 1, page + 1))} disabled={catalogPage >= pageCount - 1} className="touch-target-min rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold text-slate-800 disabled:opacity-50">
+              Más trámites
+            </button>
+          </nav>
+          </>
         )}
       </section>
 

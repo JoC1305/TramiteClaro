@@ -1,15 +1,15 @@
 import React, { useEffect, useRef } from 'react';
 import { AlertTriangle, ArrowRight, XCircle } from 'lucide-react';
 
-export function ErrorSummaryBanner({ errors, onFocusField }) {
+export function ErrorSummaryBanner({ errors, onFocusField, focusOnUpdate = true }) {
   const bannerRef = useRef(null);
 
   // Al aparecer errores, llevar el foco al banner para que lectores de pantalla lo anuncien de inmediato
   useEffect(() => {
-    if (errors && Object.keys(errors).length > 0 && bannerRef.current) {
+    if (focusOnUpdate && errors && Object.keys(errors).length > 0 && bannerRef.current) {
       bannerRef.current.focus();
     }
-  }, [errors]);
+  }, [errors, focusOnUpdate]);
 
   if (!errors || Object.keys(errors).length === 0) return null;
 

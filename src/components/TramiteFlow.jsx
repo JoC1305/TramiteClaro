@@ -27,6 +27,7 @@ import {
 import { useAccessibility } from '../context/AccessibilityContext';
 import { useUser } from '../context/UserContext';
 import { ErrorSummaryBanner } from './ErrorSummaryBanner';
+import { GLOSARIO_BUROCRATICO } from '../data/tramitesData';
 
 export function TramiteFlow({ tramite, onBackToCatalog }) {
   const { speakText, isSpeaking, stopSpeech, settings } = useAccessibility();
@@ -37,7 +38,7 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
   // 2: Carga y Extracción Asistida de Documento (RF-05, RF-06, RF-24)
   // 3: Formulario Guiado + Asistente Conversacional (RF-08, RF-09, RF-17, RF-18)
   // 4: Resumen y Confirmación Explícita (RF-10, RF-11)
-  // 5: Comprobante y Descarga de Certificado PDF (RF-20, RF-27)
+  // 5: Resultado y descarga de ejemplo (flujo simulado)
   const [fase, setFase] = useState(1);
 
   // Estado del documento cargado y extracción asistida (RF-05, RF-06)
@@ -75,6 +76,13 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
   const [isListening, setIsListening] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [comprobanteCodigo, setComprobanteCodigo] = useState('');
+  const [confirmedSubmission, setConfirmedSubmission] = useState(false);
+  const [pendingAiAnswer, setPendingAiAnswer] = useState('');
+  const [isReviewingAiAnswer, setIsReviewingAiAnswer] = useState(false);
+  const [isAiAssistantComplete, setIsAiAssistantComplete] = useState(false);
+  const [progressRestored, setProgressRestored] = useState(false);
+  const [progressLoaded, setProgressLoaded] = useState(false);
+  const [savedAttachmentName, setSavedAttachmentName] = useState('');
 
   const fileInputRef = useRef(null);
   const cameraInputRef = useRef(null);
@@ -96,6 +104,55 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
     { field: 'carrera', question: '¿Qué carrera universitaria estás cursando actualmente?' },
     { field: 'motivo', question: '¿Para qué trámite o necesidad requieres este certificado?' }
   ];
+
+  const progressStorageKey = `tramiteclaro-progress-${activeUser.cedula || activeUser.id || 'demo'}-${tramite.codigo}`;
+  const currentAiQuestion = AI_QUESTIONS[Math.min(aiQuestionIndex, AI_QUESTIONS.length - 1)];
+
+  useEffect(() => {
+    try {
+      const savedProgress = localStorage.getItem(progressStorageKey);
+      if (!savedProgress) {
+        setProgressLoaded(true);
+        return;
+      }
+      const progress = JSON.parse(savedProgress);
+      if (progress.completed) {
+        localStorage.removeItem(progressStorageKey);
+        setProgressRestored(false);
+        setProgressLoaded(true);
+        return;
+      }
+      setProgressRestored(true);
+      if (progress.formData) setFormData((current) => ({ ...current, ...progress.formData }));
+      if (Number.isInteger(progress.fase) && progress.fase >= 1 && progress.fase <= 4) setFase(progress.fase);
+      if (Number.isInteger(progress.aiQuestionIndex)) setAiQuestionIndex(Math.min(progress.aiQuestionIndex, AI_QUESTIONS.length - 1));
+      if (typeof progress.isAiAssistantComplete === 'boolean') setIsAiAssistantComplete(progress.isAiAssistantComplete);
+      if (typeof progress.attachmentName === 'string') setSavedAttachmentName(progress.attachmentName);
+    } catch {
+      // Si el navegador bloquea el almacenamiento, la persona puede continuar sin restauración.
+    } finally {
+      setProgressLoaded(true);
+    }
+  }, [progressStorageKey]);
+
+  useEffect(() => {
+    try {
+      if (!progressLoaded) return;
+      if (fase === 5) {
+        localStorage.setItem(progressStorageKey, JSON.stringify({ completed: true }));
+        return;
+      }
+      localStorage.setItem(progressStorageKey, JSON.stringify({
+        fase,
+        formData,
+        aiQuestionIndex,
+        isAiAssistantComplete,
+        attachmentName: fileUploaded?.name || savedAttachmentName
+      }));
+    } catch {
+      // El flujo sigue disponible aunque el navegador no permita guardar datos locales.
+    }
+  }, [progressStorageKey, fase, formData, aiQuestionIndex, isAiAssistantComplete, fileUploaded, savedAttachmentName, progressLoaded]);
 
   useEffect(() => () => {
     cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
@@ -244,9 +301,13 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
 
   // Asistente conversacional de IA: responder y confirmar (RF-17, RF-18)
   const handleAiConfirmAnswer = (field, answer) => {
-    setFormData(prev => ({ ...prev, [field]: answer }));
+    updateField(field, answer);
+    setPendingAiAnswer('');
+    setIsReviewingAiAnswer(false);
     if (aiQuestionIndex < AI_QUESTIONS.length - 1) {
       setAiQuestionIndex(aiQuestionIndex + 1);
+    } else {
+      setIsAiAssistantComplete(true);
     }
   };
 
@@ -316,13 +377,19 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
   };
 
   const handleFinalSubmit = () => {
+    if (!confirmedSubmission || isSubmitting) return;
     setIsSubmitting(true);
     setTimeout(() => {
       setIsSubmitting(false);
       const codigo = `TC-${Math.floor(100000 + Math.random() * 900000)}`;
       setComprobanteCodigo(codigo);
       setFase(5); // Pantalla de éxito y descarga
-      speakText(`¡Trámite completado con éxito! Tu código oficial de trámite es ${codigo}. El certificado accesible ya está listo para descargar.`);
+      try {
+        localStorage.setItem(progressStorageKey, JSON.stringify({ completed: true }));
+      } catch {
+        // La simulación puede terminar aunque el navegador no permita limpiar el borrador.
+      }
+      speakText(`Simulación completada. Tu código de demostración es ${codigo}. No se envió una solicitud a una institución.`);
     }, 1000);
   };
 
@@ -330,12 +397,12 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
   const handleDownloadPdf = () => {
     const content = `
 ============================================================
-REPÚBLICA DEL ECUADOR — TRÁMITECLARO OFICIAL
+TRÁMITECLARO — RESUMEN DE DEMOSTRACIÓN (SIN VALIDEZ OFICIAL)
 ${tramite.institucion.toUpperCase()}
 ============================================================
-DOCUMENTO OFICIAL: ${tramite.titulo.toUpperCase()}
-CÓDIGO DE VERIFICACIÓN: ${comprobanteCodigo}
-FECHA DE EMISIÓN: ${new Date().toLocaleDateString('es-EC')}
+TRÁMITE DE EJEMPLO: ${tramite.titulo.toUpperCase()}
+CÓDIGO DE DEMOSTRACIÓN: ${comprobanteCodigo}
+FECHA DE LA SIMULACIÓN: ${new Date().toLocaleDateString('es-EC')}
 
 DATOS DEL BENEFICIARIO / ESTUDIANTE:
 - Nombres y Apellidos: ${formData.nombres}
@@ -348,7 +415,7 @@ DATOS DEL BENEFICIARIO / ESTUDIANTE:
 ESTADO DE ACCESIBILIDAD:
 - Estructura etiquetada conforme a WCAG 2.2 Nivel AAA.
 - Ajustes razonables aplicados: ${activeUser.apoyosRequeridos?.join(', ') || 'Estándar institucional'}.
-- Válido ante dependencias universitarias y ministeriales.
+- Este documento es un ejemplo local. No fue enviado ni validado por ninguna institución.
 ============================================================
 `;
     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
@@ -376,7 +443,7 @@ ESTADO DE ACCESIBILIDAD:
 
         {/* Indicador de Avance Accesible (RF-12) */}
         <div 
-          className="hidden sm:flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-50 border border-blue-200 text-xs font-black text-blue-900"
+          className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2 px-3.5 py-2 rounded-xl bg-blue-50 border border-blue-200 text-xs font-black text-blue-900"
           role="status"
           aria-live="polite"
         >
@@ -385,10 +452,18 @@ ESTADO DE ACCESIBILIDAD:
             fase === 1 ? 'Requisitos' :
             fase === 2 ? 'Documentos' :
             fase === 3 ? 'Formulario' :
-            fase === 4 ? 'Resumen' : 'Certificado Oficial'
+            fase === 4 ? 'Resumen' : 'Resultado de simulación'
           }</span>
+          <span className="font-semibold text-blue-800">Pendiente: {fase < 5 ? (fase === 4 ? 'revisar y confirmar' : fase === 3 ? 'completar los datos' : fase === 2 ? 'adjuntar documento' : 'leer requisitos') : 'ninguno'}.</span>
+          <span className="font-semibold text-blue-800">Siguiente: {fase < 5 ? (fase === 1 ? 'cargar documento' : fase === 2 ? 'completar formulario' : fase === 3 ? 'revisar resumen' : 'ver resultado de la simulación') : 'volver al catálogo'}.</span>
         </div>
       </div>
+
+      {progressRestored && (
+        <p className="rounded-xl border-2 border-emerald-300 bg-emerald-50 p-3 text-sm font-semibold text-emerald-950" role="status" aria-live="polite">
+          Borrador recuperado: estás en el paso {fase} de 5. Tu avance se guarda automáticamente en este navegador.
+        </p>
+      )}
 
       {/* 2. Encabezado del Trámite con Pictograma y Audio-Guía */}
       <div className="bg-white p-6 rounded-3xl border-2 border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -444,11 +519,24 @@ ESTADO DE ACCESIBILIDAD:
             </ul>
           </div>
 
+          <details className="rounded-2xl border-2 border-slate-200 p-4">
+            <summary className="cursor-pointer font-bold text-slate-900">Glosario de términos del trámite</summary>
+            <dl className="mt-3 space-y-3 text-sm text-slate-800">
+              {GLOSARIO_BUROCRATICO.map((item) => (
+                <div key={item.termino}>
+                  <dt className="font-black">{item.termino}</dt>
+                  <dd>{item.significadoClaro}</dd>
+                  <dd className="text-slate-600">Ejemplo: {item.ejemplo}</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+
           <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-xs font-medium text-amber-950 flex items-start gap-3">
             <ShieldCheck className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
             <div>
-              <p className="font-bold">Garantía de Accesibilidad Institucional:</p>
-              <p>No se solicitan documentos notariados ni pagos adicionales. Tus datos se validan en línea y tus ajustes razonables están activados.</p>
+              <p className="font-bold">Aviso de demostración:</p>
+              <p>Esta es una demostración sin conexión a una institución. La verificación de identidad, correo y requisitos externos no se realiza; revisa tus datos antes de continuar.</p>
             </div>
           </div>
 
@@ -478,6 +566,12 @@ ESTADO DE ACCESIBILIDAD:
               Sube una foto o PDF de tu cédula. El sistema extraerá tus datos automáticamente para que no tengas que escribir todo a mano.
             </p>
           </div>
+
+          {savedAttachmentName && !fileUploaded && (
+            <p className="rounded-xl border-2 border-amber-300 bg-amber-50 p-4 text-sm font-semibold text-amber-950" role="status">
+              Tu avance fue restaurado. El documento «{savedAttachmentName}» se adjuntó antes, pero por seguridad el navegador no guarda el archivo. Selecciónalo otra vez para continuar.
+            </p>
+          )}
 
           {/* Control de Carga Accesible por Teclado (RF-24, WCAG 2.5.7 - Sin exigir arrastrar y soltar) */}
           <div className="p-5 sm:p-7 rounded-2xl border-2 border-slate-200 bg-slate-50 space-y-5">
@@ -659,7 +753,7 @@ ESTADO DE ACCESIBILIDAD:
           ============================================================ */}
       {fase === 3 && (
         <section aria-labelledby="fase3-heading" className="space-y-6">
-          <ErrorSummaryBanner errors={formErrors} onFocusField={handleFocusField} />
+          <ErrorSummaryBanner errors={formErrors} onFocusField={handleFocusField} focusOnUpdate={false} />
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             
@@ -801,7 +895,7 @@ ESTADO DE ACCESIBILIDAD:
             </div>
 
             {/* Asistente Conversacional Integrado (RF-17, RF-18, RF-25) */}
-            <aside aria-label="Asistente Conversacional de IA" className="bg-linear-to-b from-blue-900 to-indigo-950 text-white rounded-3xl p-6 border-2 border-blue-950 flex flex-col justify-between space-y-4 shadow-md">
+            <aside aria-label="Asistente Conversacional de IA" className="bg-gradient-to-b from-blue-900 via-blue-900 to-indigo-950 text-white rounded-3xl p-6 border-2 border-blue-950 flex flex-col justify-between space-y-4 shadow-md">
               <div className="space-y-3">
                 <div className="flex items-center gap-2.5 border-b border-blue-800 pb-3">
                   <div className="w-9 h-9 rounded-xl bg-amber-400 text-black flex items-center justify-center font-black">
@@ -817,16 +911,17 @@ ESTADO DE ACCESIBILIDAD:
                   </div>
                 </div>
 
-                <div className="bg-blue-800/60 p-4 rounded-2xl border border-blue-600 text-xs text-blue-100 space-y-2">
+                <div className="bg-blue-800 p-4 rounded-2xl border border-blue-500 text-xs text-white space-y-2">
                   <p className="font-extrabold text-amber-300 text-xs">
-                    Pregunta {aiQuestionIndex + 1} de {AI_QUESTIONS.length}:
+                    {isAiAssistantComplete ? 'Preguntas completadas' : isReviewingAiAnswer ? 'Revisa tu respuesta antes de usarla' : `Pregunta ${aiQuestionIndex + 1} de ${AI_QUESTIONS.length}:`}
                   </p>
                   <p className="text-sm font-bold text-white">
-                    {AI_QUESTIONS[aiQuestionIndex].question}
+                    {isAiAssistantComplete ? 'Terminaste la guía. Puedes editar cualquier dato en el formulario.' : isReviewingAiAnswer ? '¿La respuesta está escrita correctamente?' : currentAiQuestion.question}
                   </p>
+                  <p className="text-[11px] text-blue-100">Guía automática de demostración; no usa IA conectada ni verifica datos con servicios externos.</p>
                 </div>
 
-                <div className="space-y-2">
+                {!isReviewingAiAnswer && !isAiAssistantComplete && <div className="space-y-2">
                   <label htmlFor="ai-voice-input" className="block text-[11px] font-black uppercase tracking-wider text-blue-200">
                     Tu respuesta (por dictado o texto):
                   </label>
@@ -860,25 +955,38 @@ ESTADO DE ACCESIBILIDAD:
                       <Mic className="w-4 h-4" />
                     </button>
                   </div>
-                </div>
+                </div>}
+
+                {isReviewingAiAnswer && (
+                  <div className="space-y-2">
+                    <label htmlFor="ai-answer-review" className="block text-[11px] font-black uppercase tracking-wider text-blue-200">Respuesta que se insertará en «{currentAiQuestion.field}»</label>
+                    <input id="ai-answer-review" type="text" value={pendingAiAnswer} onChange={(event) => setPendingAiAnswer(event.target.value)} className="touch-target-min w-full px-3 py-2 rounded-xl bg-blue-950 text-white border border-blue-500" />
+                    <div className="flex gap-2">
+                      <button type="button" onClick={() => { setIsReviewingAiAnswer(false); setUserSpeechInput(pendingAiAnswer); }} className="touch-target-min flex-1 rounded-xl border border-blue-300 py-2 text-xs font-bold">Corregir respuesta</button>
+                      <button type="button" onClick={() => handleAiConfirmAnswer(currentAiQuestion.field, pendingAiAnswer.trim())} disabled={!pendingAiAnswer.trim()} className="touch-target-min flex-1 rounded-xl bg-amber-400 py-2 text-xs font-black text-black disabled:opacity-50">Insertar respuesta</button>
+                    </div>
+                  </div>
+                )}
 
                 <button
                   type="button"
                   onClick={() => {
                     if (userSpeechInput.trim()) {
-                      handleAiConfirmAnswer(AI_QUESTIONS[aiQuestionIndex].field, userSpeechInput.trim());
-                      setUserSpeechInput('');
+                      setPendingAiAnswer(userSpeechInput.trim());
+                      setIsReviewingAiAnswer(true);
                     }
                   }}
+                  disabled={isAiAssistantComplete || !userSpeechInput.trim()}
                   className="touch-target-min w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-black text-xs transition-all shadow-xs"
                 >
-                  Confirmar e insertar en el campo (RF-18)
+                  Revisar respuesta (RF-18)
                 </button>
               </div>
 
               <div className="text-[11px] text-blue-200 border-t border-blue-800 pt-3 flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>Progreso guardado automáticamente (RF-16)</span>
+                <span>{progressRestored ? 'Avance recuperado de este navegador (RF-16)' : 'Avance guardado en este navegador (RF-16)'}</span>
+                {savedAttachmentName && !fileUploaded && <span className="block">Documento anterior: {savedAttachmentName}. Por seguridad, debes adjuntarlo otra vez; el archivo no se guarda localmente.</span>}
               </div>
             </aside>
 
@@ -926,7 +1034,16 @@ ESTADO DE ACCESIBILIDAD:
                 <span className="text-xs font-bold text-slate-700 uppercase">Motivo:</span>
                 <p className="font-black text-slate-900">{formData.motivo}</p>
               </div>
+              <div className="sm:col-span-2">
+                <span className="text-xs font-bold text-slate-700 uppercase">Documento adjunto:</span>
+                <p className="font-black text-slate-900">{fileUploaded?.name || savedAttachmentName || 'No hay documento registrado'}</p>
+              </div>
             </div>
+          </div>
+
+          <div className="flex flex-wrap gap-3">
+            <button type="button" onClick={() => setFase(3)} className="touch-target-min rounded-xl border-2 border-blue-700 px-4 py-2 font-bold text-sm text-blue-900">Editar datos del formulario</button>
+            <button type="button" onClick={() => setFase(2)} className="touch-target-min rounded-xl border-2 border-blue-700 px-4 py-2 font-bold text-sm text-blue-900">Revisar o cambiar documento</button>
           </div>
 
           {/* Confirmación explícita con checkbox accesible */}
@@ -935,37 +1052,39 @@ ESTADO DE ACCESIBILIDAD:
               type="checkbox"
               id="confirm-send"
               required
-              defaultChecked
+              checked={confirmedSubmission}
+              onChange={(event) => setConfirmedSubmission(event.target.checked)}
               className="mt-1 w-5 h-5 rounded border-2 border-blue-600 text-blue-700"
             />
             <label htmlFor="confirm-send" className="text-xs sm:text-sm font-bold text-blue-950 cursor-pointer select-none">
-              Confirmo que los datos ingresados son verídicos y autorizo la emisión oficial del certificado correspondiente.
+              Confirmo que revisé los datos y deseo continuar con la simulación de envío.
             </label>
           </div>
+          <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-semibold text-amber-950" role="note">Demostración académica: no se envía una solicitud real ni se genera un certificado oficial.</p>
 
           <div className="flex justify-between items-center pt-2">
             <button
               type="button"
-              onClick={() => setFase(3)}
+              onClick={() => setFase(2)}
               className="touch-target-min px-4 py-2.5 rounded-xl border border-slate-300 font-bold text-xs text-slate-800"
             >
-              Modificar datos
+              Volver a documentos
             </button>
 
             <button
               type="button"
               onClick={handleFinalSubmit}
-              disabled={isSubmitting}
-              className="touch-target-min px-7 py-3.5 rounded-xl bg-blue-800 hover:bg-blue-900 text-white font-black text-base flex items-center gap-2 shadow-md focus:ring-4 focus:ring-amber-400"
+              disabled={isSubmitting || !confirmedSubmission}
+              className="touch-target-min px-7 py-3.5 rounded-xl bg-blue-800 hover:bg-blue-900 text-white font-black text-base flex items-center gap-2 shadow-md focus:ring-4 focus:ring-amber-400 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isSubmitting ? (
                 <>
                   <RefreshCw className="w-5 h-5 animate-spin" />
-                  <span>Emitiendo documento...</span>
+                  <span>Preparando demostración...</span>
                 </>
               ) : (
                 <>
-                  <span>Confirmar y Enviar Trámite</span>
+                  <span>Confirmar simulación</span>
                   <ArrowRight className="w-5 h-5" />
                 </>
               )}
@@ -985,19 +1104,19 @@ ESTADO DE ACCESIBILIDAD:
 
           <div className="space-y-2 max-w-lg mx-auto">
             <h2 id="fase5-heading" className="text-2xl sm:text-3xl font-black text-slate-900">
-              ¡Trámite Completado Exitosamente!
+              Simulación completada
             </h2>
             <p className="text-sm text-slate-700 font-medium">
-              Tu certificado ha sido generado con firma digital institucional y cumple con la normativa técnica de accesibilidad.
+              La simulación terminó. Este resultado y su código son de demostración; no se envió ninguna solicitud ni se emitió un certificado oficial.
             </p>
           </div>
 
           <div className="p-5 rounded-2xl bg-slate-100 border-2 border-slate-300 max-w-md mx-auto text-left space-y-2 text-xs">
-            <p><strong>Código Oficial de Trámite:</strong> <span className="font-mono text-sm font-black text-blue-900">{comprobanteCodigo}</span></p>
+            <p><strong>Código de demostración:</strong> <span className="font-mono text-sm font-black text-blue-900">{comprobanteCodigo}</span></p>
             <p><strong>Titular:</strong> {formData.nombres}</p>
             <p><strong>Cédula:</strong> {formData.cedula}</p>
             <p><strong>Documento emitido:</strong> {tramite.titulo}</p>
-            <p><strong>Formato:</strong> PDF Accesible Estructurado (WCAG 2.2 AAA)</p>
+            <p><strong>Formato:</strong> Archivo de texto de ejemplo; no tiene validez oficial.</p>
           </div>
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-2">
@@ -1007,7 +1126,7 @@ ESTADO DE ACCESIBILIDAD:
               className="touch-target-min w-full sm:w-auto px-6 py-3.5 rounded-xl bg-blue-800 hover:bg-blue-900 text-white font-black text-sm flex items-center justify-center gap-2 shadow-md focus:ring-4 focus:ring-amber-400"
             >
               <Download className="w-5 h-5" aria-hidden="true" />
-              <span>Descargar Certificado Accesible (PDF)</span>
+              <span>Descargar resumen de ejemplo</span>
             </button>
 
             <button
