@@ -1,49 +1,60 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { 
-  ArrowLeft, 
-  ArrowRight, 
-  Upload, 
-  FileText, 
-  CheckCircle2, 
-  AlertCircle, 
-  Bot, 
-  Mic, 
-  MicOff, 
-  Download, 
-  Printer, 
-  HelpCircle, 
-  Volume2, 
-  VolumeX, 
-  Clock, 
-  ShieldCheck, 
-  Eye, 
-  Sparkles,
-  FileBadge,
-  Check,
-  RefreshCw
+import {
+  ArrowLeft,
+  ArrowRight,
+  Upload,
+  FileText,
+  CheckCircle2,
+  AlertCircle,
+  Bot,
+  Mic,
+  MicOff,
+  Download,
+  Printer,
+  Volume2,
+  VolumeX,
+  Clock,
+  ShieldCheck,
+  RefreshCw,
+  Trash2,
+  Keyboard,
+  Bell,
+  BellOff,
+  Check
 } from 'lucide-react';
 import { useAccessibility } from '../context/AccessibilityContext';
 import { useUser } from '../context/UserContext';
 import { ErrorSummaryBanner } from './ErrorSummaryBanner';
+import { downloadAccessibleCertificatePdf } from '../utils/accessiblePdf';
 
 export function TramiteFlow({ tramite, onBackToCatalog }) {
-  const { speakText, isSpeaking, stopSpeech, settings } = useAccessibility();
+  const {
+    speakText,
+    isSpeaking,
+    stopSpeech,
+    settings,
+    toggleMuteAssistantVoice,
+    toggleSoundAlerts,
+    playSoundAlert,
+    announceToScreenReader
+  } = useAccessibility();
   const { activeUser } = useUser();
 
   // Pasos del flujo guiado:
   // 1: Requisitos e Instrucciones Claras (RF-15)
-  // 2: Carga y Extracción Asistida de Documento (RF-05, RF-06, RF-24)
-  // 3: Formulario Guiado + Asistente Conversacional (RF-08, RF-09, RF-17, RF-18)
+  // 2: Carga y Extracción Asistida Operable por Teclado (RF-05, RF-06, RF-23)
+  // 3: Formulario + Validación Cognitiva/Teclado + IA con Dictado sin choque de voz (RF-19, RF-24, RF-25)
   // 4: Resumen y Confirmación Explícita (RF-10, RF-11)
-  // 5: Comprobante y Descarga de Certificado PDF (RF-20, RF-27)
+  // 5: Pantalla de Éxito Cognitiva y PDF Etiquetado Descargable por Teclado (RF-20, RF-26)
   const [fase, setFase] = useState(1);
 
-  // Estado del documento cargado y extracción asistida (RF-05, RF-06)
+  // Fase 2: Carga de archivo accesible (RF-23)
   const [fileUploaded, setFileUploaded] = useState(null);
+  const [fileError, setFileError] = useState('');
   const [isExtracting, setIsExtracting] = useState(false);
   const [extractionCompleted, setExtractionCompleted] = useState(false);
 
-  // Datos del formulario
+  // Fase 3: Datos del formulario y errores (RF-19, RF-25)
   const [formData, setFormData] = useState({
     cedula: activeUser.cedula || '',
     nombres: activeUser.nombres || '',
@@ -58,140 +69,339 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
   });
 
   const [formErrors, setFormErrors] = useState({});
-  const [isAiAssistantOpen, setIsAiAssistantOpen] = useState(true);
+  const [focusAnnouncementText, setFocusAnnouncementText] = useState('');
+
+  // Fase 3: Asistente IA y Dictado por Voz (RF-24)
   const [aiQuestionIndex, setAiQuestionIndex] = useState(0);
   const [userSpeechInput, setUserSpeechInput] = useState('');
   const [isListening, setIsListening] = useState(false);
+  const [dictationStatus, setDictationStatus] = useState('');
+  const recognitionRef = useRef(null);
+
+  // Fase 4 y 5: Envío, éxito y descarga PDF accesible (RF-20, RF-26)
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [comprobanteCodigo, setComprobanteCodigo] = useState('');
+  const [pdfDownloadedName, setPdfDownloadedName] = useState('');
 
   const fileInputRef = useRef(null);
+  const uploadButtonRef = useRef(null);
+  const downloadPdfButtonRef = useRef(null);
   const fieldRefs = {
     cedula: useRef(null),
     nombres: useRef(null),
     carrera: useRef(null),
     semestre: useRef(null),
-    motivo: useRef(null),
-    justificacion: useRef(null)
+    motivo: useRef(null)
   };
 
-  // Preguntas que formula el Asistente de IA (RF-17, RF-18)
   const AI_QUESTIONS = [
-    { field: 'cedula', question: '¿Cuál es tu número de cédula de 10 dígitos?' },
-    { field: 'nombres', question: '¿Cuáles son tus nombres y apellidos completos?' },
-    { field: 'carrera', question: '¿Qué carrera universitaria estás cursando actualmente?' },
-    { field: 'motivo', question: '¿Para qué trámite o necesidad requieres este certificado?' }
+    { field: 'cedula', question: '¿Cuál es tu número de cédula de 10 dígitos?', sample: activeUser.cedula || '1723456789' },
+    { field: 'nombres', question: '¿Cuáles son tus nombres y apellidos completos?', sample: activeUser.nombres || 'Sofía Valentina Mendoza Carrera' },
+    { field: 'carrera', question: '¿Qué carrera universitaria estás cursando actualmente?', sample: activeUser.carrera || 'Derecho — 5to Semestre' },
+    { field: 'motivo', question: '¿Para qué trámite o necesidad requieres este certificado?', sample: 'Trámite de Beca o Descuento' }
   ];
 
-  // Simular extracción asistida inteligente de datos del documento (RF-06)
-  const handleFileUpload = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  // Limpiar reconocimiento de voz al desmontar
+  useEffect(() => {
+    return () => {
+      try {
+        recognitionRef.current?.stop?.();
+      } catch (_) {}
+    };
+  }, []);
 
-    setFileUploaded(file);
+  // Al entrar a Fase 5, enfocar el botón de descarga PDF para acceso directo por teclado (RF-26)
+  useEffect(() => {
+    if (fase === 5) {
+      setTimeout(() => {
+        downloadPdfButtonRef.current?.focus();
+      }, 120);
+    }
+  }, [fase]);
+
+  // ============================================================
+  // RF-23: Carga de archivo operable 100% por teclado + anuncio ARIA
+  // ============================================================
+  const processSelectedFile = (file) => {
+    setFileError('');
+    const allowedTypes = ['application/pdf', 'image/png', 'image/jpeg'];
+    const maxBytes = 5 * 1024 * 1024;
+
+    if (file.type && !allowedTypes.includes(file.type)) {
+      const msg = 'Formato no compatible. Selecciona un archivo PDF, JPG o PNG.';
+      setFileError(msg);
+      playSoundAlert('error');
+      announceToScreenReader(`Error al adjuntar archivo: ${msg}`, 'assertive');
+      return;
+    }
+
+    if (file.size && file.size > maxBytes) {
+      const msg = 'El archivo supera el tamaño máximo de 5 megabytes.';
+      setFileError(msg);
+      playSoundAlert('error');
+      announceToScreenReader(`Error al adjuntar archivo: ${msg}`, 'assertive');
+      return;
+    }
+
+    const sizeKB = file.size ? Math.max(1, Math.round(file.size / 1024)) : 128;
+    const normalizedFile = { name: file.name, sizeKB, type: file.type || 'application/pdf' };
+
+    setFileUploaded(normalizedFile);
     setIsExtracting(true);
+    setExtractionCompleted(false);
+
+    announceToScreenReader(
+      `Archivo adjuntado correctamente: ${normalizedFile.name}, de ${sizeKB} kilobytes. Iniciando extracción asistida de datos.`,
+      'polite'
+    );
 
     setTimeout(() => {
       setIsExtracting(false);
       setExtractionCompleted(true);
-      // Precarga automática sin entrada redundante (WCAG 3.3.7)
-      setFormData(prev => ({
+      setFormData((prev) => ({
         ...prev,
-        cedula: prev.cedula || '1723456789',
+        cedula: prev.cedula || activeUser.cedula || '1723456789',
         nombres: prev.nombres || activeUser.nombres
       }));
-      speakText('Documento verificado con éxito. Los datos de tu cédula han sido extraídos y precargados en el formulario.');
-    }, 1200);
+      playSoundAlert('success');
+      announceToScreenReader(
+        `Archivo ${normalizedFile.name} verificado. Cédula y nombres precargados en el formulario.`,
+        'polite'
+      );
+      // Respeta RF-24: speakText no habla si muteAssistantVoice está activo
+      speakText('Documento verificado con éxito. Los datos de tu cédula fueron precargados en el formulario.');
+    }, 900);
   };
 
-  // Asistente conversacional de IA: responder y confirmar (RF-17, RF-18)
+  const handleFileUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    processSelectedFile(file);
+  };
+
+  const handleRemoveFile = () => {
+    const oldName = fileUploaded?.name;
+    setFileUploaded(null);
+    setExtractionCompleted(false);
+    setFileError('');
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    announceToScreenReader(`Archivo ${oldName || ''} eliminado. Puedes adjuntar un nuevo documento con el botón Examinar.`, 'polite');
+    uploadButtonRef.current?.focus();
+  };
+
+  // ============================================================
+  // RF-24: Dictado por voz real (Web Speech API + respaldo) sin choque con lector
+  // ============================================================
+  const handleToggleVoiceDictation = () => {
+    if (isListening) {
+      try {
+        recognitionRef.current?.stop?.();
+      } catch (_) {}
+      setIsListening(false);
+      setDictationStatus('Dictado detenido.');
+      announceToScreenReader('Dictado por voz detenido.', 'polite');
+      return;
+    }
+
+    // Siempre detener cualquier voz sintetizada propia antes de dictar (RF-24)
+    stopSpeech();
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const currentQ = AI_QUESTIONS[aiQuestionIndex];
+
+    if (SpeechRecognition) {
+      try {
+        const recognition = new SpeechRecognition();
+        recognition.lang = 'es-EC';
+        recognition.interimResults = false;
+        recognition.maxAlternatives = 1;
+        recognitionRef.current = recognition;
+
+        setIsListening(true);
+        setDictationStatus('Escuchando tu voz... habla ahora.');
+        announceToScreenReader('Micrófono activo para dictado por voz.', 'polite');
+
+        recognition.onresult = (event) => {
+          const transcript = event.results?.[0]?.[0]?.transcript?.trim() || '';
+          if (transcript) {
+            setUserSpeechInput(transcript);
+            setDictationStatus(`Texto dictado reconocido: "${transcript}"`);
+            announceToScreenReader(`Texto dictado: ${transcript}. Revisa y pulsa Confirmar e insertar en el campo.`, 'polite');
+          }
+          setIsListening(false);
+        };
+
+        recognition.onerror = () => {
+          // Respaldo accesible si el navegador bloquea micrófono en entorno local
+          setUserSpeechInput(currentQ.sample);
+          setDictationStatus(`Micrófono no disponible; se completó respuesta dictada de demostración: "${currentQ.sample}".`);
+          announceToScreenReader(`Respuesta capturada: ${currentQ.sample}.`, 'polite');
+          setIsListening(false);
+        };
+
+        recognition.onend = () => {
+          setIsListening(false);
+        };
+
+        recognition.start();
+        return;
+      } catch (_) {
+        // continúa al respaldo
+      }
+    }
+
+    // Respaldo de demostración si el navegador no implementa SpeechRecognition
+    setIsListening(true);
+    setDictationStatus('Escuchando dictado por voz...');
+    announceToScreenReader('Dictado por voz activo.', 'polite');
+    setTimeout(() => {
+      setUserSpeechInput(currentQ.sample);
+      setIsListening(false);
+      setDictationStatus(`Dictado completado sin voz sintetizada superpuesta: "${currentQ.sample}"`);
+      announceToScreenReader(`Dictado completado: ${currentQ.sample}. Pulsa Confirmar para insertarlo en el campo.`, 'polite');
+    }, 1000);
+  };
+
   const handleAiConfirmAnswer = (field, answer) => {
-    setFormData(prev => ({ ...prev, [field]: answer }));
+    setFormData((prev) => ({ ...prev, [field]: answer }));
+    // Limpiar error si existía en ese campo
+    setFormErrors((prev) => {
+      if (!prev[field]) return prev;
+      const copy = { ...prev };
+      delete copy[field];
+      return copy;
+    });
+    announceToScreenReader(`Dato "${answer}" insertado en el campo ${field}.`, 'polite');
     if (aiQuestionIndex < AI_QUESTIONS.length - 1) {
       setAiQuestionIndex(aiQuestionIndex + 1);
     }
   };
 
-  // Validación de formulario (RF-09, RF-26)
+  // ============================================================
+  // RF-19 & RF-25: Validación con pictogramas, señal sonora, salto de foco y anuncio ARIA
+  // ============================================================
   const validateForm = () => {
     const errs = {};
+
     if (!formData.cedula || !/^\d{10}$/.test(formData.cedula.trim())) {
       errs.cedula = {
         fieldLabel: 'Cédula de Identidad',
-        message: 'Debe contener exactamente 10 dígitos numéricos.',
-        howToFix: 'Escribe tu cédula ecuatoriana sin guiones.'
+        pictogram: '🪪',
+        message: 'La cédula debe tener exactamente 10 números.',
+        howToFix: 'Escribe los 10 dígitos de tu cédula sin espacios ni guiones (ejemplo: 1723456789).'
       };
     }
+
     if (!formData.nombres || formData.nombres.trim().length < 3) {
       errs.nombres = {
-        fieldLabel: 'Nombres Completos',
-        message: 'El campo de nombres es obligatorio.',
-        howToFix: 'Ingresa tus nombres y apellidos tal como constan en tu cédula.'
+        fieldLabel: 'Nombres y Apellidos Completos',
+        pictogram: '👤',
+        message: 'Falta escribir tus nombres y apellidos.',
+        howToFix: 'Escribe tu nombre y apellido tal como aparecen en tu cédula.'
       };
     }
+
+    if (!formData.carrera || formData.carrera.trim().length < 3) {
+      errs.carrera = {
+        fieldLabel: 'Carrera Universitaria',
+        pictogram: '🎓',
+        message: 'Falta indicar la carrera que estudias.',
+        howToFix: 'Escribe el nombre de tu carrera (ejemplo: Ingeniería en Software o Derecho).'
+      };
+    }
+
     setFormErrors(errs);
-    return Object.keys(errs).length === 0;
+    const errorKeys = Object.keys(errs);
+
+    if (errorKeys.length > 0) {
+      const firstKey = errorKeys[0];
+      const firstErr = errs[firstKey];
+
+      // RF-19: Señal sonora opcional de error
+      playSoundAlert('error');
+
+      // RF-25: Mover el foco del teclado automáticamente al primer campo con error
+      setTimeout(() => {
+        const target = fieldRefs[firstKey]?.current;
+        if (target) {
+          target.focus();
+          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }, 60);
+
+      // RF-25: Anunciar al lector de pantalla qué dato falta o es incorrecto
+      const liveMsg = `Se encontraron ${errorKeys.length} ${errorKeys.length === 1 ? 'error' : 'errores'}. Foco movido al campo ${firstErr.fieldLabel}: ${firstErr.message} ${firstErr.howToFix}`;
+      setFocusAnnouncementText(liveMsg);
+      announceToScreenReader(liveMsg, 'assertive');
+      return false;
+    }
+
+    setFocusAnnouncementText('');
+    return true;
   };
 
   const handleNextStepFromForm = () => {
     if (validateForm()) {
-      setFase(4); // Pasar a resumen
+      playSoundAlert('success');
+      setFase(4);
+      announceToScreenReader('Formulario validado sin errores. Pasando al resumen final.', 'polite');
     }
   };
 
   const handleFocusField = (fieldName) => {
-    fieldRefs[fieldName]?.current?.focus();
+    const target = fieldRefs[fieldName]?.current;
+    if (target) {
+      target.focus();
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const err = formErrors[fieldName];
+      if (err) {
+        announceToScreenReader(`Foco en ${err.fieldLabel}: ${err.message}`, 'assertive');
+      }
+    }
   };
 
+  // ============================================================
+  // RF-20: Envío y Pantalla de Éxito con pictograma, mensaje claro y audio opcional
+  // ============================================================
   const handleFinalSubmit = () => {
     setIsSubmitting(true);
     setTimeout(() => {
       setIsSubmitting(false);
       const codigo = `TC-${Math.floor(100000 + Math.random() * 900000)}`;
       setComprobanteCodigo(codigo);
-      setFase(5); // Pantalla de éxito y descarga
-      speakText(`¡Trámite completado con éxito! Tu código oficial de trámite es ${codigo}. El certificado accesible ya está listo para descargar.`);
-    }, 1000);
+      setPdfDownloadedName('');
+      setFase(5);
+      playSoundAlert('success');
+      announceToScreenReader(
+        `¡Trámite enviado correctamente! Tu código oficial es ${codigo}. El foco está en el botón para descargar tu certificado en PDF etiquetado y accesible.`,
+        'polite'
+      );
+      // Respeta RF-24: solo habla automáticamente si no está silenciado el asistente
+      speakText(`¡Listo! Tu trámite se envió correctamente. Tu código de comprobante es ${codigo}. Ya puedes descargar tu certificado en PDF accesible.`);
+    }, 800);
   };
 
-  // Generación simulada de descarga de PDF accesible (RF-27)
+  // ============================================================
+  // RF-26: Generación y descarga real de PDF etiquetado accesible por teclado
+  // ============================================================
   const handleDownloadPdf = () => {
-    const content = `
-============================================================
-REPÚBLICA DEL ECUADOR — TRÁMITECLARO OFICIAL
-${tramite.institucion.toUpperCase()}
-============================================================
-DOCUMENTO OFICIAL: ${tramite.titulo.toUpperCase()}
-CÓDIGO DE VERIFICACIÓN: ${comprobanteCodigo}
-FECHA DE EMISIÓN: ${new Date().toLocaleDateString('es-EC')}
-
-DATOS DEL BENEFICIARIO / ESTUDIANTE:
-- Nombres y Apellidos: ${formData.nombres}
-- Cédula de Identidad: ${formData.cedula}
-- Institución: ${activeUser.universidad}
-- Carrera: ${formData.carrera}
-- Semestre: ${formData.semestre}
-- Motivo: ${formData.motivo}
-
-ESTADO DE ACCESIBILIDAD:
-- Estructura etiquetada conforme a WCAG 2.2 Nivel AAA.
-- Ajustes razonables aplicados: ${activeUser.apoyosRequeridos?.join(', ') || 'Estándar institucional'}.
-- Válido ante dependencias universitarias y ministeriales.
-============================================================
-`;
-    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${tramite.codigo}_${comprobanteCodigo}_Accesible.txt`;
-    link.click();
-    URL.revokeObjectURL(url);
+    const fileName = downloadAccessibleCertificatePdf({
+      tramite,
+      comprobanteCodigo,
+      formData,
+      activeUser
+    });
+    setPdfDownloadedName(fileName);
+    playSoundAlert('success');
+    announceToScreenReader(
+      `Certificado PDF accesible descargado correctamente con el nombre ${fileName}. El documento contiene texto seleccionable y estructura lógica para lectores de pantalla.`,
+      'polite'
+    );
   };
 
   return (
     <div className="space-y-6">
-      
-      {/* 1. Barra de Navegación del Trámite y Botón Volver */}
+      {/* 1. Barra de Navegación del Trámite */}
       <div className="flex items-center justify-between gap-4">
         <button
           type="button"
@@ -202,55 +412,56 @@ ESTADO DE ACCESIBILIDAD:
           <span>Volver al Catálogo</span>
         </button>
 
-        {/* Indicador de Avance Accesible (RF-12) */}
-        <div 
+        <div
           className="hidden sm:flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-50 border border-blue-200 text-xs font-black text-blue-900"
           role="status"
           aria-live="polite"
         >
-          <Clock className="w-4 h-4 text-blue-700" />
-          <span>Fase {fase} de 5: {
-            fase === 1 ? 'Requisitos' :
-            fase === 2 ? 'Documentos' :
-            fase === 3 ? 'Formulario' :
-            fase === 4 ? 'Resumen' : 'Certificado Oficial'
-          }</span>
+          <Clock className="w-4 h-4 text-blue-700" aria-hidden="true" />
+          <span>
+            Fase {fase} de 5:{' '}
+            {fase === 1
+              ? 'Requisitos'
+              : fase === 2
+              ? 'Documentos'
+              : fase === 3
+              ? 'Formulario y Asistente'
+              : fase === 4
+              ? 'Resumen'
+              : 'Confirmación y Certificado'}
+          </span>
         </div>
       </div>
 
-      {/* 2. Encabezado del Trámite con Pictograma y Audio-Guía */}
+      {/* 2. Encabezado del Trámite */}
       <div className="bg-white p-6 rounded-3xl border-2 border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-blue-100 text-blue-900 border border-blue-200">
               {tramite.codigo}
             </span>
-            <span className="text-xs text-slate-700 font-semibold">
-              {tramite.institucion}
-            </span>
+            <span className="text-xs text-slate-700 font-semibold">{tramite.institucion}</span>
           </div>
-          <h1 className="text-2xl font-black text-slate-900 tracking-tight">
-            {tramite.titulo}
-          </h1>
+          <h1 className="text-2xl font-black text-slate-900 tracking-tight">{tramite.titulo}</h1>
         </div>
 
         <button
           type="button"
           onClick={() => {
             if (isSpeaking) stopSpeech();
-            else speakText(`${tramite.titulo}. ${tramite.audioGuia}`);
+            else speakText(`${tramite.titulo}. ${tramite.audioGuia}`, { force: true });
           }}
           className={`touch-target-min px-4 py-2 rounded-xl border-2 text-xs font-bold flex items-center gap-2 transition-all ${
             isSpeaking ? 'bg-amber-400 text-black border-black ring-2 ring-black' : 'bg-slate-100 text-slate-800 border-slate-300'
           }`}
         >
-          <Volume2 className="w-4 h-4 text-blue-700" />
+          {isSpeaking ? <VolumeX className="w-4 h-4" aria-hidden="true" /> : <Volume2 className="w-4 h-4 text-blue-700" aria-hidden="true" />}
           <span>{isSpeaking ? 'Detener voz' : 'Escuchar instrucciones'}</span>
         </button>
       </div>
 
       {/* ============================================================
-          FASE 1: REQUISITOS Y GLOSARIO EN LENGUAJE CLARO (RF-15)
+          FASE 1: REQUISITOS EN LENGUAJE CLARO
           ============================================================ */}
       {fase === 1 && (
         <section aria-labelledby="fase1-heading" className="bg-white rounded-3xl border-2 border-slate-200 p-6 sm:p-8 space-y-6 shadow-sm">
@@ -265,7 +476,7 @@ ESTADO DE ACCESIBILIDAD:
             <ul className="space-y-2.5 text-sm text-slate-800 font-medium">
               {tramite.requisitos.map((req, i) => (
                 <li key={i} className="flex items-start gap-2.5">
-                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
                   <span>{req}</span>
                 </li>
               ))}
@@ -273,10 +484,10 @@ ESTADO DE ACCESIBILIDAD:
           </div>
 
           <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-xs font-medium text-amber-950 flex items-start gap-3">
-            <ShieldCheck className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            <ShieldCheck className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
             <div>
               <p className="font-bold">Garantía de Accesibilidad Institucional:</p>
-              <p>No se solicitan documentos notariados ni pagos adicionales. Tus datos se validan en línea y tus ajustes razonables están activados.</p>
+              <p>No se solicitan documentos notariados ni pagos adicionales. Tus ajustes razonables están activados.</p>
             </div>
           </div>
 
@@ -287,27 +498,32 @@ ESTADO DE ACCESIBILIDAD:
               className="touch-target-min px-6 py-3.5 rounded-xl bg-blue-800 hover:bg-blue-900 text-white font-black text-sm flex items-center gap-2 shadow-md focus:ring-4 focus:ring-amber-400"
             >
               <span>Continuar: Cargar Documento</span>
-              <ArrowRight className="w-4 h-4" />
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         </section>
       )}
 
       {/* ============================================================
-          FASE 2: CARGA Y EXTRACCIÓN ASISTIDA DE DOCUMENTOS (RF-05, RF-06, RF-24)
+          FASE 2: CARGA DE DOCUMENTOS OPERABLE SOLO POR TECLADO (RF-23)
           ============================================================ */}
       {fase === 2 && (
         <section aria-labelledby="fase2-heading" className="bg-white rounded-3xl border-2 border-slate-200 p-6 sm:p-8 space-y-6 shadow-sm">
-          <div className="space-y-1">
-            <h2 id="fase2-heading" className="text-xl font-black text-slate-900">
-              Paso 2: Adjuntar Documento con Extracción Asistida (OCR)
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-700 font-medium">
-              Sube una foto o PDF de tu cédula. El sistema extraerá tus datos automáticamente para que no tengas que escribir todo a mano.
-            </p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-900 text-[11px] font-black uppercase">
+                <Keyboard className="w-3.5 h-3.5" aria-hidden="true" /> Carga compatible con teclado
+              </span>
+              <h2 id="fase2-heading" className="text-xl font-black text-slate-900">
+                Paso 2: Adjuntar Documento con Extracción Asistida
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-700 font-medium">
+                Pulsa el botón «Examinar archivo» con <kbd className="px-1.5 py-0.5 bg-slate-100 border border-slate-300 rounded font-mono">Enter</kbd> o <kbd className="px-1.5 py-0.5 bg-slate-100 border border-slate-300 rounded font-mono">Espacio</kbd>. Tu lector de pantalla anunciará el archivo adjuntado automáticamente.
+              </p>
+            </div>
           </div>
 
-          {/* Control de Carga Accesible por Teclado (RF-24, WCAG 2.5.7 - Sin exigir arrastrar y soltar) */}
+          {/* Control real operable 100% por teclado (RF-23 + WCAG 2.5.7 + WCAG 4.1.2) */}
           <div className="p-6 rounded-2xl border-2 border-dashed border-blue-400 bg-blue-50/50 text-center space-y-4">
             <input
               ref={fileInputRef}
@@ -315,73 +531,113 @@ ESTADO DE ACCESIBILIDAD:
               id="file-upload"
               accept=".pdf,image/png,image/jpeg"
               onChange={handleFileUpload}
+              tabIndex={-1}
+              aria-hidden="true"
               className="sr-only"
             />
 
-            <div className="w-16 h-16 rounded-2xl bg-blue-100 text-blue-800 flex items-center justify-center mx-auto border border-blue-300">
-              <Upload className="w-8 h-8" aria-hidden="true" />
+            <div className="w-16 h-16 rounded-2xl bg-blue-100 text-blue-800 flex items-center justify-center mx-auto border border-blue-300" aria-hidden="true">
+              <Upload className="w-8 h-8" />
             </div>
 
-            <div className="space-y-1">
-              <label 
-                htmlFor="file-upload"
-                className="touch-target-min inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-blue-800 hover:bg-blue-900 text-white font-black text-sm cursor-pointer shadow-md focus:ring-4 focus:ring-amber-400"
+            <div className="space-y-2">
+              <button
+                ref={uploadButtonRef}
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                aria-label="Examinar y adjuntar documento de identidad desde mi equipo (PDF, JPG o PNG, máximo 5 megabytes)"
+                aria-describedby="file-upload-instructions"
+                className="touch-target-min inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-blue-800 hover:bg-blue-900 text-white font-black text-sm shadow-md focus:ring-4 focus:ring-amber-400"
               >
+                <Upload className="w-5 h-5" aria-hidden="true" />
                 <span>Examinar archivo desde mi equipo</span>
-              </label>
-              <p className="text-xs text-slate-700 font-semibold block pt-1">
-                Formatos permitidos: PDF, JPG o PNG (máximo 5MB). Operable con teclado (<kbd>Enter</kbd> o <kbd>Espacio</kbd>).
+              </button>
+
+              <p id="file-upload-instructions" className="text-xs text-slate-700 font-semibold block">
+                Formatos permitidos: PDF, JPG o PNG (máximo 5 MB). Selecciona el archivo directamente con tu teclado o ratón.
               </p>
             </div>
 
-            {/* Simulación rápida con 1 clic para demostración */}
-            <div className="pt-2">
+            {/* Botón operable por teclado para demostración con archivo guardado */}
+            <div className="pt-1">
               <button
                 type="button"
-                onClick={() => {
-                  setFileUploaded({ name: 'cedula_identidad_mendoza.pdf' });
-                  setIsExtracting(true);
-                  setTimeout(() => {
-                    setIsExtracting(false);
-                    setExtractionCompleted(true);
-                    setFormData(prev => ({ ...prev, cedula: '1723456789', nombres: activeUser.nombres }));
-                  }, 800);
-                }}
-                className="text-xs font-bold text-blue-700 underline hover:text-blue-900"
+                onClick={() =>
+                  processSelectedFile({
+                    name: `${activeUser.nombres.split(' ')[0]}_Cedula_Identidad.pdf`,
+                    size: 148 * 1024,
+                    type: 'application/pdf'
+                  })
+                }
+                className="touch-target-min px-4 py-2 rounded-xl bg-white hover:bg-blue-100 border-2 border-blue-300 text-xs font-black text-blue-900"
               >
-                O usar documento guardado en perfil: "{activeUser.nombres.split(' ')[0]}_Cedula.pdf"
+                Usar documento guardado en mi perfil: "{activeUser.nombres.split(' ')[0]}_Cedula_Identidad.pdf"
               </button>
             </div>
           </div>
 
-          {/* Estado de la Extracción Asistida (RF-06, RF-07) */}
-          {isExtracting && (
-            <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 flex items-center gap-3" role="status" aria-live="polite">
-              <RefreshCw className="w-5 h-5 text-amber-700 animate-spin" />
-              <span className="text-xs font-bold text-amber-950">
-                Extrayendo datos de la cédula mediante OCR asistido...
-              </span>
+          {fileError && (
+            <div role="alert" className="p-4 rounded-xl bg-rose-50 border-2 border-rose-500 text-rose-950 font-bold text-xs flex items-center gap-2">
+              <AlertCircle className="w-5 h-5 text-rose-700 shrink-0" aria-hidden="true" />
+              <span>{fileError}</span>
             </div>
           )}
 
-          {extractionCompleted && (
-            <div className="p-5 rounded-2xl bg-emerald-50 border-2 border-emerald-400 space-y-3" role="status" aria-live="polite">
-              <div className="flex items-center gap-2 text-emerald-950 font-black text-sm">
-                <CheckCircle2 className="w-5 h-5 text-emerald-700" />
-                <span>¡Datos extraídos con éxito! (Sin entrada redundante — WCAG 3.3.7)</span>
+          {/* Región ARIA en vivo que anuncia el archivo adjuntado al lector de pantalla (RF-23) */}
+          <div role="status" aria-live="polite" aria-atomic="true" className="space-y-3">
+            {fileUploaded && (
+              <div className="p-4 rounded-2xl bg-slate-50 border-2 border-blue-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-xl bg-blue-100 text-blue-800 flex items-center justify-center shrink-0" aria-hidden="true">
+                    <FileText className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-black uppercase text-blue-900">Archivo adjuntado</p>
+                    <p className="text-sm font-black text-slate-900">{fileUploaded.name}</p>
+                    <p className="text-xs text-slate-700 font-medium">Tamaño: {fileUploaded.sizeKB} KB · Listo para procesar</p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleRemoveFile}
+                  aria-label={`Quitar archivo adjuntado ${fileUploaded.name}`}
+                  className="touch-target-min px-3.5 py-2 rounded-xl bg-white hover:bg-rose-50 border-2 border-rose-300 text-rose-800 font-bold text-xs flex items-center gap-1.5"
+                >
+                  <Trash2 className="w-4 h-4" aria-hidden="true" />
+                  <span>Quitar archivo</span>
+                </button>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-white p-3 rounded-xl border border-emerald-200">
-                <p><strong>Cédula extraída:</strong> {formData.cedula}</p>
-                <p><strong>Titular detectado:</strong> {formData.nombres}</p>
+            )}
+
+            {isExtracting && (
+              <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 flex items-center gap-3">
+                <RefreshCw className="w-5 h-5 text-amber-700 animate-spin" aria-hidden="true" />
+                <span className="text-xs font-bold text-amber-950">
+                  Extrayendo datos de la cédula mediante OCR asistido...
+                </span>
               </div>
-            </div>
-          )}
+            )}
+
+            {extractionCompleted && (
+              <div className="p-5 rounded-2xl bg-emerald-50 border-2 border-emerald-400 space-y-3">
+                <div className="flex items-center gap-2 text-emerald-950 font-black text-sm">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-700" aria-hidden="true" />
+                  <span>¡Datos extraídos con éxito! Ya los cargamos en tu formulario.</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-white p-3 rounded-xl border border-emerald-200">
+                  <p><strong>Cédula extraída:</strong> {formData.cedula}</p>
+                  <p><strong>Titular detectado:</strong> {formData.nombres}</p>
+                </div>
+              </div>
+            )}
+          </div>
 
           <div className="flex justify-between items-center pt-2">
             <button
               type="button"
               onClick={() => setFase(1)}
-              className="touch-target-min px-4 py-2.5 rounded-xl border border-slate-300 font-bold text-xs text-slate-800"
+              className="touch-target-min px-4 py-2.5 rounded-xl border-2 border-slate-300 font-bold text-xs text-slate-800"
             >
               Volver
             </button>
@@ -392,78 +648,141 @@ ESTADO DE ACCESIBILIDAD:
               className="touch-target-min px-6 py-3.5 rounded-xl bg-blue-800 hover:bg-blue-900 text-white font-black text-sm flex items-center gap-2 shadow-md focus:ring-4 focus:ring-amber-400"
             >
               <span>Continuar al Formulario</span>
-              <ArrowRight className="w-4 h-4" />
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         </section>
       )}
 
       {/* ============================================================
-          FASE 3: FORMULARIO GUIADO + ASISTENTE CONVERSACIONAL (RF-08, RF-09, RF-17, RF-18)
+          FASE 3: FORMULARIO + VALIDACIÓN COGNITIVA/FOCO (RF-19, RF-25) + IA SILENCIOSA (RF-24)
           ============================================================ */}
       {fase === 3 && (
         <section aria-labelledby="fase3-heading" className="space-y-6">
-          <ErrorSummaryBanner errors={formErrors} onFocusField={handleFocusField} />
+          {/* Banner de errores con pictogramas, cómo corregir y señal sonora (RF-19) */}
+          <ErrorSummaryBanner
+            errors={formErrors}
+            onFocusField={handleFocusField}
+            autoFocusBanner={false}
+          />
+
+
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            
             {/* Formulario Principal (2 Columnas) */}
             <div className="lg:col-span-2 bg-white rounded-3xl border-2 border-slate-200 p-6 sm:p-8 space-y-5 shadow-sm">
-              <h2 id="fase3-heading" className="text-xl font-black text-slate-900">
-                Paso 3: Verificación y Completado de Campos
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 id="fase3-heading" className="text-xl font-black text-slate-900">
+                  Paso 3: Verificación y Completado de Campos
+                </h2>
+
+              </div>
 
               <div className="space-y-4">
                 {/* Campo Cédula */}
                 <div className="space-y-1.5">
                   <label htmlFor="input-flow-cedula" className="block text-xs font-black text-slate-800 uppercase tracking-wider">
-                    Cédula de Identidad <span className="text-rose-600">*</span>
+                    Cédula de Identidad <span className="text-rose-600">* (obligatorio)</span>
                   </label>
                   <input
                     ref={fieldRefs.cedula}
                     id="input-flow-cedula"
                     type="text"
+                    inputMode="numeric"
+                    maxLength={10}
+                    aria-required="true"
+                    aria-invalid={Boolean(formErrors.cedula)}
+                    aria-describedby={formErrors.cedula ? 'err-flow-cedula' : 'help-flow-cedula'}
                     value={formData.cedula}
                     onChange={(e) => setFormData({ ...formData, cedula: e.target.value.replace(/\D/g, '') })}
-                    className="touch-target-min w-full px-4 py-2.5 rounded-xl border-2 border-slate-300 focus:border-blue-700 focus:ring-4 focus:ring-blue-200 font-bold text-base"
+                    className={`touch-target-min w-full px-4 py-2.5 rounded-xl border-2 font-bold text-base focus:ring-4 ${
+                      formErrors.cedula
+                        ? 'border-rose-600 bg-rose-50/40 focus:border-rose-700 focus:ring-rose-200'
+                        : 'border-slate-300 focus:border-blue-700 focus:ring-blue-200'
+                    }`}
                     placeholder="1723456789"
                   />
+                  <p id="help-flow-cedula" className="text-xs text-slate-600">
+                    Ejemplo: 1723456789 (10 números sin guiones).
+                  </p>
                   {formErrors.cedula && (
-                    <p className="text-xs font-bold text-rose-700 flex items-center gap-1" role="alert">
-                      <AlertCircle className="w-4 h-4" /> {formErrors.cedula.message}
-                    </p>
+                    <div id="err-flow-cedula" role="alert" className="p-3 rounded-xl bg-rose-50 border-2 border-rose-400 text-rose-950 text-xs space-y-1">
+                      <p className="font-black flex items-center gap-1.5">
+                        <span aria-hidden="true">{formErrors.cedula.pictogram}</span>
+                        <span>{formErrors.cedula.message}</span>
+                      </p>
+                      <p className="font-medium text-rose-900">
+                        <strong>Cómo corregirlo:</strong> {formErrors.cedula.howToFix}
+                      </p>
+                    </div>
                   )}
                 </div>
 
                 {/* Campo Nombres */}
                 <div className="space-y-1.5">
                   <label htmlFor="input-flow-nombres" className="block text-xs font-black text-slate-800 uppercase tracking-wider">
-                    Nombres y Apellidos Completos <span className="text-rose-600">*</span>
+                    Nombres y Apellidos Completos <span className="text-rose-600">* (obligatorio)</span>
                   </label>
                   <input
                     ref={fieldRefs.nombres}
                     id="input-flow-nombres"
                     type="text"
+                    aria-required="true"
+                    aria-invalid={Boolean(formErrors.nombres)}
+                    aria-describedby={formErrors.nombres ? 'err-flow-nombres' : undefined}
                     value={formData.nombres}
                     onChange={(e) => setFormData({ ...formData, nombres: e.target.value })}
-                    className="touch-target-min w-full px-4 py-2.5 rounded-xl border-2 border-slate-300 focus:border-blue-700 focus:ring-4 focus:ring-blue-200 font-bold text-base"
-                    placeholder="Nombres completos"
+                    className={`touch-target-min w-full px-4 py-2.5 rounded-xl border-2 font-bold text-base focus:ring-4 ${
+                      formErrors.nombres
+                        ? 'border-rose-600 bg-rose-50/40 focus:border-rose-700 focus:ring-rose-200'
+                        : 'border-slate-300 focus:border-blue-700 focus:ring-blue-200'
+                    }`}
+                    placeholder="Ej. Sofía Valentina Mendoza Carrera"
                   />
+                  {formErrors.nombres && (
+                    <div id="err-flow-nombres" role="alert" className="p-3 rounded-xl bg-rose-50 border-2 border-rose-400 text-rose-950 text-xs space-y-1">
+                      <p className="font-black flex items-center gap-1.5">
+                        <span aria-hidden="true">{formErrors.nombres.pictogram}</span>
+                        <span>{formErrors.nombres.message}</span>
+                      </p>
+                      <p className="font-medium text-rose-900">
+                        <strong>Cómo corregirlo:</strong> {formErrors.nombres.howToFix}
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 {/* Campo Carrera */}
                 <div className="space-y-1.5">
                   <label htmlFor="input-flow-carrera" className="block text-xs font-black text-slate-800 uppercase tracking-wider">
-                    Carrera Universitaria
+                    Carrera Universitaria <span className="text-rose-600">* (obligatorio)</span>
                   </label>
                   <input
                     ref={fieldRefs.carrera}
                     id="input-flow-carrera"
                     type="text"
+                    aria-required="true"
+                    aria-invalid={Boolean(formErrors.carrera)}
+                    aria-describedby={formErrors.carrera ? 'err-flow-carrera' : undefined}
                     value={formData.carrera}
                     onChange={(e) => setFormData({ ...formData, carrera: e.target.value })}
-                    className="touch-target-min w-full px-4 py-2.5 rounded-xl border-2 border-slate-300 focus:border-blue-700 font-bold text-sm"
+                    className={`touch-target-min w-full px-4 py-2.5 rounded-xl border-2 font-bold text-sm focus:ring-4 ${
+                      formErrors.carrera
+                        ? 'border-rose-600 bg-rose-50/40 focus:border-rose-700 focus:ring-rose-200'
+                        : 'border-slate-300 focus:border-blue-700 focus:ring-blue-200'
+                    }`}
                   />
+                  {formErrors.carrera && (
+                    <div id="err-flow-carrera" role="alert" className="p-3 rounded-xl bg-rose-50 border-2 border-rose-400 text-rose-950 text-xs space-y-1">
+                      <p className="font-black flex items-center gap-1.5">
+                        <span aria-hidden="true">{formErrors.carrera.pictogram}</span>
+                        <span>{formErrors.carrera.message}</span>
+                      </p>
+                      <p className="font-medium text-rose-900">
+                        <strong>Cómo corregirlo:</strong> {formErrors.carrera.howToFix}
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 {/* Campo Semestre */}
@@ -513,7 +832,7 @@ ESTADO DE ACCESIBILIDAD:
                 <button
                   type="button"
                   onClick={() => setFase(2)}
-                  className="touch-target-min px-4 py-2.5 rounded-xl border border-slate-300 font-bold text-xs text-slate-800"
+                  className="touch-target-min px-4 py-2.5 rounded-xl border-2 border-slate-300 font-bold text-xs text-slate-800"
                 >
                   Volver a documentos
                 </button>
@@ -523,27 +842,62 @@ ESTADO DE ACCESIBILIDAD:
                   onClick={handleNextStepFromForm}
                   className="touch-target-min px-6 py-3.5 rounded-xl bg-blue-800 hover:bg-blue-900 text-white font-black text-sm flex items-center gap-2 shadow-md focus:ring-4 focus:ring-amber-400"
                 >
-                  <span>Revisar Resumen Final</span>
-                  <ArrowRight className="w-4 h-4" />
+                  <span>Validar y Revisar Resumen</span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
             </div>
 
-            {/* Asistente Conversacional Integrado (RF-17, RF-18, RF-25) */}
-            <aside aria-label="Asistente Conversacional de IA" className="bg-linear-to-b from-blue-900 to-indigo-950 text-white rounded-3xl p-6 border-2 border-blue-950 flex flex-col justify-between space-y-4 shadow-md">
-              <div className="space-y-3">
+            {/* Asistente Conversacional IA + Dictado sin Voz Superpuesta (RF-24) */}
+            <aside
+              aria-label="Asistente Conversacional de IA con dictado por voz"
+              className="bg-gradient-to-b from-blue-900 to-indigo-950 text-white rounded-3xl p-6 border-2 border-blue-950 flex flex-col justify-between space-y-4 shadow-md"
+            >
+              <div className="space-y-4">
                 <div className="flex items-center gap-2.5 border-b border-blue-800 pb-3">
                   <div className="w-9 h-9 rounded-xl bg-amber-400 text-black flex items-center justify-center font-black">
-                    <Bot className="w-5 h-5" />
+                    <Bot className="w-5 h-5" aria-hidden="true" />
                   </div>
                   <div>
                     <h3 className="font-black text-base text-white leading-tight">
                       Asistente TrámiteClaro
                     </h3>
                     <span className="text-[11px] text-amber-300 font-semibold">
-                      Guía paso a paso (RF-17)
+                      Guía paso a paso y dictado por voz
                     </span>
                   </div>
+                </div>
+
+                {/* Control explícito de Modo Lector de Pantalla / Silenciar Voz Propia (RF-24) */}
+                <div className="p-3 rounded-2xl bg-blue-950/90 border border-blue-700 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-black text-amber-300 flex items-center gap-1.5">
+                      {settings.muteAssistantVoice ? (
+                        <VolumeX className="w-4 h-4" aria-hidden="true" />
+                      ) : (
+                        <Volume2 className="w-4 h-4" aria-hidden="true" />
+                      )}
+                      <span>Modo Lector de Pantalla</span>
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={settings.muteAssistantVoice}
+                      onClick={toggleMuteAssistantVoice}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-black border ${
+                        settings.muteAssistantVoice
+                          ? 'bg-emerald-400 text-black border-emerald-200'
+                          : 'bg-blue-800 text-white border-blue-500'
+                      }`}
+                    >
+                      {settings.muteAssistantVoice ? 'Voz IA: Silenciada' : 'Voz IA: Activa'}
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-blue-100 leading-snug">
+                    {settings.muteAssistantVoice
+                      ? 'Activo: la voz del asistente está silenciada para no interferir con tu lector de pantalla. El dictado por voz sigue disponible.'
+                      : 'Si usas lector de pantalla, activa este modo para silenciar la voz propia del asistente.'}
+                  </p>
                 </div>
 
                 <div className="bg-blue-800/60 p-4 rounded-2xl border border-blue-600 text-xs text-blue-100 space-y-2">
@@ -557,7 +911,7 @@ ESTADO DE ACCESIBILIDAD:
 
                 <div className="space-y-2">
                   <label htmlFor="ai-voice-input" className="block text-[11px] font-black uppercase tracking-wider text-blue-200">
-                    Tu respuesta (por dictado o texto):
+                    Tu respuesta (escribe o dicta por voz):
                   </label>
                   <div className="flex gap-2">
                     <input
@@ -565,30 +919,31 @@ ESTADO DE ACCESIBILIDAD:
                       type="text"
                       value={userSpeechInput}
                       onChange={(e) => setUserSpeechInput(e.target.value)}
-                      placeholder="Escribe o dicta aquí..."
-                      className="touch-target-min flex-1 px-3 py-2 rounded-xl bg-blue-950/80 border border-blue-600 text-xs font-bold text-white placeholder-blue-300"
+                      placeholder="Escribe o pulsa el micrófono..."
+                      className="touch-target-min flex-1 min-w-0 px-3 py-2 rounded-xl bg-blue-950/80 border border-blue-600 text-xs font-bold text-white placeholder-blue-300"
                     />
                     <button
                       type="button"
-                      onClick={() => {
-                        // Dictado por voz simulado con reconocimiento nativo
-                        if (!isListening) {
-                          setIsListening(true);
-                          setTimeout(() => {
-                            setUserSpeechInput('1723456789');
-                            setIsListening(false);
-                          }, 1500);
-                        }
-                      }}
-                      className={`touch-target-min p-2.5 rounded-xl border font-bold text-xs ${
-                        isListening ? 'bg-amber-400 text-black animate-pulse' : 'bg-blue-800 text-white'
+                      onClick={handleToggleVoiceDictation}
+                      aria-pressed={isListening}
+                      aria-label={isListening ? 'Detener dictado por voz' : 'Iniciar dictado por voz'}
+                      className={`touch-target-min px-3 rounded-xl border-2 font-black text-xs flex items-center gap-1 ${
+                        isListening
+                          ? 'bg-amber-400 text-black border-white animate-pulse'
+                          : 'bg-blue-800 hover:bg-blue-700 text-white border-blue-500'
                       }`}
-                      title="Dictar respuesta por voz (RF-25)"
-                      aria-label="Dictar por voz"
+                      title="Dictar respuesta por voz"
                     >
-                      <Mic className="w-4 h-4" />
+                      {isListening ? <MicOff className="w-4 h-4" aria-hidden="true" /> : <Mic className="w-4 h-4" aria-hidden="true" />}
+                      <span className="sr-only sm:not-sr-only">{isListening ? 'Parar' : 'Dictar'}</span>
                     </button>
                   </div>
+
+                  {dictationStatus && (
+                    <p role="status" aria-live="polite" className="text-[11px] text-amber-200 font-semibold">
+                      {dictationStatus}
+                    </p>
+                  )}
                 </div>
 
                 <button
@@ -601,22 +956,21 @@ ESTADO DE ACCESIBILIDAD:
                   }}
                   className="touch-target-min w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-black text-xs transition-all shadow-xs"
                 >
-                  Confirmar e insertar en el campo (RF-18)
+                  Confirmar e insertar en el campo
                 </button>
               </div>
 
               <div className="text-[11px] text-blue-200 border-t border-blue-800 pt-3 flex items-center gap-1.5">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>Progreso guardado automáticamente (RF-16)</span>
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                <span>Progreso guardado automáticamente</span>
               </div>
             </aside>
-
           </div>
         </section>
       )}
 
       {/* ============================================================
-          FASE 4: RESUMEN Y CONFIRMACIÓN EXPLÍCITA (RF-10, RF-11, WCAG 3.3.4)
+          FASE 4: RESUMEN Y CONFIRMACIÓN EXPLÍCITA
           ============================================================ */}
       {fase === 4 && (
         <section aria-labelledby="fase4-heading" className="bg-white rounded-3xl border-2 border-slate-200 p-6 sm:p-8 space-y-6 shadow-sm">
@@ -625,7 +979,7 @@ ESTADO DE ACCESIBILIDAD:
               Paso 4: Resumen Final y Confirmación de Envío
             </h2>
             <p className="text-xs sm:text-sm text-slate-700 font-medium">
-              Por favor revisa que todos los datos sean correctos antes de confirmar el envío formal (Prevención de errores — WCAG 3.3.4).
+              Por favor revisa que todos los datos sean correctos antes de confirmar el envío.
             </p>
           </div>
 
@@ -658,7 +1012,6 @@ ESTADO DE ACCESIBILIDAD:
             </div>
           </div>
 
-          {/* Confirmación explícita con checkbox accesible */}
           <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 flex items-start gap-3">
             <input
               type="checkbox"
@@ -676,7 +1029,7 @@ ESTADO DE ACCESIBILIDAD:
             <button
               type="button"
               onClick={() => setFase(3)}
-              className="touch-target-min px-4 py-2.5 rounded-xl border border-slate-300 font-bold text-xs text-slate-800"
+              className="touch-target-min px-4 py-2.5 rounded-xl border-2 border-slate-300 font-bold text-xs text-slate-800"
             >
               Modificar datos
             </button>
@@ -689,13 +1042,13 @@ ESTADO DE ACCESIBILIDAD:
             >
               {isSubmitting ? (
                 <>
-                  <RefreshCw className="w-5 h-5 animate-spin" />
+                  <RefreshCw className="w-5 h-5 animate-spin" aria-hidden="true" />
                   <span>Emitiendo documento...</span>
                 </>
               ) : (
                 <>
                   <span>Confirmar y Enviar Trámite</span>
-                  <ArrowRight className="w-5 h-5" />
+                  <ArrowRight className="w-5 h-5" aria-hidden="true" />
                 </>
               )}
             </button>
@@ -704,39 +1057,131 @@ ESTADO DE ACCESIBILIDAD:
       )}
 
       {/* ============================================================
-          FASE 5: PANTALLA DE ÉXITO Y CERTIFICADO PDF ACCESIBLE (RF-20, RF-27)
+          FASE 5: PANTALLA DE ÉXITO COGNITIVA (RF-20) Y PDF ACCESIBLE (RF-26)
           ============================================================ */}
       {fase === 5 && (
-        <section aria-labelledby="fase5-heading" className="bg-white rounded-3xl border-2 border-slate-200 p-6 sm:p-10 space-y-8 text-center shadow-md">
-          <div className="w-20 h-20 rounded-full bg-emerald-100 border-4 border-emerald-500 text-emerald-600 flex items-center justify-center mx-auto shadow-sm">
-            <CheckCircle2 className="w-12 h-12" aria-hidden="true" />
+        <section
+          aria-labelledby="fase5-heading"
+          className="bg-white rounded-3xl border-4 border-emerald-500 p-6 sm:p-10 space-y-7 text-center shadow-md"
+        >
+          {/* Pictograma inequívoco de éxito (RF-20) */}
+          <div className="flex flex-col items-center gap-3">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 text-emerald-950 border border-emerald-300 text-xs font-black uppercase">
+              <Check className="w-4 h-4" aria-hidden="true" /> Trámite finalizado con éxito
+            </span>
+            <div
+              className="w-24 h-24 rounded-full bg-emerald-100 border-4 border-emerald-600 text-emerald-700 flex items-center justify-center shadow-sm"
+              aria-hidden="true"
+            >
+              <CheckCircle2 className="w-14 h-14" />
+            </div>
           </div>
 
-          <div className="space-y-2 max-w-lg mx-auto">
-            <h2 id="fase5-heading" className="text-2xl sm:text-3xl font-black text-slate-900">
-              ¡Trámite Completado Exitosamente!
+          {/* Mensaje en lenguaje claro y sencillo (RF-20) */}
+          <div className="space-y-2 max-w-xl mx-auto">
+            <h2 id="fase5-heading" className="text-2xl sm:text-3xl font-black text-slate-950">
+              ¡Listo! Tu trámite ya fue enviado correctamente
             </h2>
-            <p className="text-sm text-slate-700 font-medium">
-              Tu certificado ha sido generado con firma digital institucional y cumple con la normativa técnica de accesibilidad.
+            <p className="text-sm sm:text-base text-slate-700 font-semibold leading-relaxed">
+              No necesitas hacer nada más para enviarlo. Tu comprobante oficial está guardado y puedes descargar el certificado en formato <strong>PDF etiquetado y accesible</strong>.
             </p>
           </div>
 
-          <div className="p-5 rounded-2xl bg-slate-100 border-2 border-slate-300 max-w-md mx-auto text-left space-y-2 text-xs">
+          {/* 3 pictogramas visuales de confirmación paso a paso (RF-20) */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-2xl mx-auto text-left" aria-label="Confirmación visual del proceso">
+            <div className="p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-300 flex items-center gap-3">
+              <span className="text-2xl" aria-hidden="true">✅</span>
+              <div>
+                <p className="text-xs font-black text-emerald-950">1. Enviado</p>
+                <p className="text-xs text-emerald-900">Tu solicitud llegó a la institución.</p>
+              </div>
+            </div>
+            <div className="p-4 rounded-2xl bg-blue-50 border-2 border-blue-300 flex items-center gap-3">
+              <span className="text-2xl" aria-hidden="true">📄</span>
+              <div>
+                <p className="text-xs font-black text-blue-950">2. PDF Etiquetado</p>
+                <p className="text-xs text-blue-900">Documento listo para lectura asistida.</p>
+              </div>
+            </div>
+            <div className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-300 flex items-center gap-3">
+              <span className="text-2xl" aria-hidden="true">🔖</span>
+              <div>
+                <p className="text-xs font-black text-amber-950">3. Código oficial</p>
+                <p className="text-xs font-mono font-black text-amber-950">{comprobanteCodigo}</p>
+              </div>
+            </div>
+          </div>
+
+          {/* Controles de audio opcional (RF-20) */}
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                if (isSpeaking) stopSpeech();
+                else {
+                  speakText(
+                    `¡Listo! Tu trámite ${tramite.titulo} se envió correctamente. Tu código oficial es ${comprobanteCodigo}. Ya puedes descargar tu certificado en PDF accesible.`,
+                    { force: true }
+                  );
+                }
+              }}
+              className={`touch-target-min px-4 py-2.5 rounded-xl border-2 font-black text-xs flex items-center gap-2 ${
+                isSpeaking
+                  ? 'bg-amber-400 text-black border-black'
+                  : 'bg-slate-100 hover:bg-slate-200 text-slate-900 border-slate-300'
+              }`}
+            >
+              {isSpeaking ? <VolumeX className="w-4 h-4" aria-hidden="true" /> : <Volume2 className="w-4 h-4 text-blue-800" aria-hidden="true" />}
+              <span>{isSpeaking ? 'Detener audio de confirmación' : 'Escuchar confirmación en audio (opcional)'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleSoundAlerts}
+              aria-pressed={settings.soundAlerts}
+              className="touch-target-min px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 border-2 border-slate-300 font-bold text-xs flex items-center gap-2"
+            >
+              {settings.soundAlerts ? <Bell className="w-4 h-4 text-emerald-700" aria-hidden="true" /> : <BellOff className="w-4 h-4 text-slate-600" aria-hidden="true" />}
+              <span>Señal sonora: {settings.soundAlerts ? 'Activa' : 'Silenciada'}</span>
+            </button>
+          </div>
+
+          {/* Ficha de metadatos del certificado PDF accesible (RF-26) */}
+          <div className="p-5 rounded-2xl bg-slate-50 border-2 border-slate-300 max-w-lg mx-auto text-left space-y-2 text-xs">
             <p><strong>Código Oficial de Trámite:</strong> <span className="font-mono text-sm font-black text-blue-900">{comprobanteCodigo}</span></p>
             <p><strong>Titular:</strong> {formData.nombres}</p>
             <p><strong>Cédula:</strong> {formData.cedula}</p>
             <p><strong>Documento emitido:</strong> {tramite.titulo}</p>
-            <p><strong>Formato:</strong> PDF Accesible Estructurado (WCAG 2.2 AAA)</p>
+            <p><strong>Formato del archivo:</strong> Documento PDF accesible con texto seleccionable (.pdf)</p>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-2">
+          {pdfDownloadedName && (
+            <div role="status" aria-live="polite" className="max-w-lg mx-auto p-3.5 rounded-2xl bg-emerald-50 border-2 border-emerald-400 text-emerald-950 text-xs font-bold flex items-center justify-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
+              <span>Descargado: {pdfDownloadedName}</span>
+            </div>
+          )}
+
+          {/* Acciones operables 100% por teclado (RF-26) */}
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
             <button
+              ref={downloadPdfButtonRef}
               type="button"
               onClick={handleDownloadPdf}
+              aria-label={`Descargar certificado oficial ${tramite.titulo} en formato PDF etiquetado y accesible`}
               className="touch-target-min w-full sm:w-auto px-6 py-3.5 rounded-xl bg-blue-800 hover:bg-blue-900 text-white font-black text-sm flex items-center justify-center gap-2 shadow-md focus:ring-4 focus:ring-amber-400"
             >
               <Download className="w-5 h-5" aria-hidden="true" />
-              <span>Descargar Certificado Accesible (PDF)</span>
+              <span>Descargar Certificado PDF Accesible (.pdf)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="touch-target-min w-full sm:w-auto px-5 py-3.5 rounded-xl bg-white hover:bg-slate-100 border-2 border-slate-300 text-slate-900 font-bold text-sm flex items-center justify-center gap-2"
+            >
+              <Printer className="w-4 h-4" aria-hidden="true" />
+              <span>Imprimir comprobante</span>
             </button>
 
             <button
@@ -744,12 +1189,11 @@ ESTADO DE ACCESIBILIDAD:
               onClick={onBackToCatalog}
               className="touch-target-min w-full sm:w-auto px-6 py-3.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold text-sm"
             >
-              Volver al Catálogo de Trámites
+              Volver al Catálogo
             </button>
           </div>
         </section>
       )}
-
     </div>
   );
 }

@@ -4,7 +4,6 @@
 
 /* ============================================================
    TRAMITECLARO - ACCESSIBILITY CSS TOKENS & OVERRIDES
-   Compliant with WCAG 2.1 / 2.2 AA & AAA and W3C Cognitive Guidelines
    ============================================================ */
 
 :root {
@@ -76,60 +75,142 @@ html[data-focus-highlight="true"] [role="button"] {
 
 /* --- MODOS DE CONTRASTE Y APARIENCIA --- */
 
-/* 1. MODO ALTO CONTRASTE (WCAG AAA - Negro, Blanco y Dorado) */
-html[data-theme="high-contrast"] {
-  background-color: #000000 !important;
-  color: #FFFFFF !important;
-}
-
+/* 1. MODO ALTO CONTRASTE (Negro puro, Blanco puro y Amarillo/Dorado) */
+html[data-theme="high-contrast"],
 html[data-theme="high-contrast"] body {
   background-color: #000000 !important;
   color: #FFFFFF !important;
 }
 
+/* Superficies claras y translúcidas -> negro con borde amarillo */
 html[data-theme="high-contrast"] .bg-white,
 html[data-theme="high-contrast"] .bg-slate-50,
 html[data-theme="high-contrast"] .bg-slate-100,
 html[data-theme="high-contrast"] .bg-blue-50,
+html[data-theme="high-contrast"] .bg-blue-50\/50,
+html[data-theme="high-contrast"] .bg-blue-50\/70,
+html[data-theme="high-contrast"] .bg-blue-100,
 html[data-theme="high-contrast"] .bg-amber-50,
+html[data-theme="high-contrast"] .bg-amber-100,
 html[data-theme="high-contrast"] .bg-emerald-50,
-html[data-theme="high-contrast"] .bg-teal-50 {
+html[data-theme="high-contrast"] .bg-emerald-100,
+html[data-theme="high-contrast"] .bg-teal-50,
+html[data-theme="high-contrast"] .bg-indigo-50,
+html[data-theme="high-contrast"] .bg-gradient-to-b {
   background-color: #050505 !important;
+  background-image: none !important;
   border-color: #FFD700 !important;
   color: #FFFFFF !important;
 }
 
+/* Superficies de error -> rojo oscuro muy legible con borde rojo brillante */
+html[data-theme="high-contrast"] .bg-rose-50,
+html[data-theme="high-contrast"] .bg-rose-50\/40,
+html[data-theme="high-contrast"] .bg-rose-100,
+html[data-theme="high-contrast"] .bg-rose-200 {
+  background-color: #1C070A !important;
+  border-color: #FF6B6B !important;
+  color: #FFFFFF !important;
+}
+
+/* Paneles internos del asistente IA */
+html[data-theme="high-contrast"] .bg-blue-950\/90,
+html[data-theme="high-contrast"] .bg-blue-950\/80,
+html[data-theme="high-contrast"] .bg-blue-800\/60 {
+  background-color: #0A0A0A !important;
+  border-color: #FFD700 !important;
+  color: #FFFFFF !important;
+}
+
+/* Bordes */
 html[data-theme="high-contrast"] .border,
 html[data-theme="high-contrast"] .border-slate-200,
 html[data-theme="high-contrast"] .border-slate-300,
 html[data-theme="high-contrast"] .border-gray-200,
-html[data-theme="high-contrast"] .border-blue-200 {
+html[data-theme="high-contrast"] .border-blue-200,
+html[data-theme="high-contrast"] .border-blue-300,
+html[data-theme="high-contrast"] .border-blue-400,
+html[data-theme="high-contrast"] .border-blue-600,
+html[data-theme="high-contrast"] .border-blue-700,
+html[data-theme="high-contrast"] .border-blue-800,
+html[data-theme="high-contrast"] .border-blue-950,
+html[data-theme="high-contrast"] .border-emerald-200,
+html[data-theme="high-contrast"] .border-emerald-300,
+html[data-theme="high-contrast"] .border-emerald-400,
+html[data-theme="high-contrast"] .border-emerald-500,
+html[data-theme="high-contrast"] .border-amber-300,
+html[data-theme="high-contrast"] .border-amber-400 {
   border-color: #FFD700 !important;
-  border-width: 2px !important;
 }
 
+html[data-theme="high-contrast"] .border-rose-300,
+html[data-theme="high-contrast"] .border-rose-400,
+html[data-theme="high-contrast"] .border-rose-500,
+html[data-theme="high-contrast"] .border-rose-600 {
+  border-color: #FF6B6B !important;
+}
+
+/* TODOS los textos oscuros -> blanco puro para máximo contraste sobre negro */
+html[data-theme="high-contrast"] .text-slate-950,
 html[data-theme="high-contrast"] .text-slate-900,
 html[data-theme="high-contrast"] .text-slate-800,
 html[data-theme="high-contrast"] .text-slate-700,
 html[data-theme="high-contrast"] .text-slate-600,
 html[data-theme="high-contrast"] .text-gray-900,
 html[data-theme="high-contrast"] .text-gray-800,
-html[data-theme="high-contrast"] .text-gray-700 {
+html[data-theme="high-contrast"] .text-gray-700,
+html[data-theme="high-contrast"] .text-blue-950,
+html[data-theme="high-contrast"] .text-blue-900,
+html[data-theme="high-contrast"] .text-blue-800,
+html[data-theme="high-contrast"] .text-emerald-950,
+html[data-theme="high-contrast"] .text-emerald-900,
+html[data-theme="high-contrast"] .text-emerald-800,
+html[data-theme="high-contrast"] .text-amber-950,
+html[data-theme="high-contrast"] .text-amber-900,
+html[data-theme="high-contrast"] .text-amber-800 {
   color: #FFFFFF !important;
 }
 
+/* Textos secundarios / acentos */
 html[data-theme="high-contrast"] .text-slate-500,
 html[data-theme="high-contrast"] .text-gray-500,
-html[data-theme="high-contrast"] .text-muted {
+html[data-theme="high-contrast"] .text-muted,
+html[data-theme="high-contrast"] .text-blue-100,
+html[data-theme="high-contrast"] .text-blue-200 {
   color: #E2E8F0 !important;
 }
 
+html[data-theme="high-contrast"] .text-teal-600,
+html[data-theme="high-contrast"] .text-teal-700,
+html[data-theme="high-contrast"] .text-blue-700,
+html[data-theme="high-contrast"] .text-amber-700,
+html[data-theme="high-contrast"] .text-emerald-700,
+html[data-theme="high-contrast"] .text-emerald-600 {
+  color: #FFD700 !important;
+}
+
+/* Textos de error -> rosa claro brillante sobre fondo oscuro */
+html[data-theme="high-contrast"] .text-rose-950,
+html[data-theme="high-contrast"] .text-rose-900,
+html[data-theme="high-contrast"] .text-rose-800,
+html[data-theme="high-contrast"] .text-rose-700,
+html[data-theme="high-contrast"] .text-rose-600,
+html[data-theme="high-contrast"] .text-red-600 {
+  color: #FF8A8A !important;
+}
+
+/* Inputs, selects y textareas */
 html[data-theme="high-contrast"] input,
 html[data-theme="high-contrast"] textarea,
 html[data-theme="high-contrast"] select {
   background-color: #000000 !important;
   color: #FFFFFF !important;
   border: 2px solid #FFD700 !important;
+}
+
+html[data-theme="high-contrast"] input::placeholder,
+html[data-theme="high-contrast"] textarea::placeholder {
+  color: #CBD5E1 !important;
 }
 
 html[data-theme="high-contrast"] input:focus,
@@ -139,21 +220,59 @@ html[data-theme="high-contrast"] select:focus {
   border-color: #00FFFF !important;
 }
 
+/* Botones primarios y botones de acento claro -> fondo amarillo con texto NEGRO (incluyendo hijos) */
 html[data-theme="high-contrast"] .btn-primary,
 html[data-theme="high-contrast"] .bg-blue-600,
 html[data-theme="high-contrast"] .bg-blue-700,
-html[data-theme="high-contrast"] .bg-blue-800 {
+html[data-theme="high-contrast"] .bg-blue-800,
+html[data-theme="high-contrast"] .bg-emerald-700,
+html[data-theme="high-contrast"] .bg-amber-400,
+html[data-theme="high-contrast"] .bg-amber-300,
+html[data-theme="high-contrast"] .bg-emerald-400 {
   background-color: #FFD700 !important;
   color: #000000 !important;
   border: 2px solid #FFFFFF !important;
   font-weight: 800 !important;
 }
 
+html[data-theme="high-contrast"] .btn-primary *,
+html[data-theme="high-contrast"] .bg-blue-600 *,
+html[data-theme="high-contrast"] .bg-blue-700 *,
+html[data-theme="high-contrast"] .bg-blue-800 *,
+html[data-theme="high-contrast"] .bg-emerald-700 *,
+html[data-theme="high-contrast"] .bg-amber-400 *,
+html[data-theme="high-contrast"] .bg-amber-300 *,
+html[data-theme="high-contrast"] .bg-emerald-400 * {
+  color: #000000 !important;
+}
+
+/* Botones de alerta/error -> rojo brillante con texto negro */
+html[data-theme="high-contrast"] .bg-rose-600,
+html[data-theme="high-contrast"] .bg-rose-700,
+html[data-theme="high-contrast"] .bg-rose-900 {
+  background-color: #FF6B6B !important;
+  color: #000000 !important;
+  border: 2px solid #FFFFFF !important;
+}
+
+html[data-theme="high-contrast"] .bg-rose-600 *,
+html[data-theme="high-contrast"] .bg-rose-700 *,
+html[data-theme="high-contrast"] .bg-rose-900 * {
+  color: #000000 !important;
+}
+
+/* Botones secundarios */
 html[data-theme="high-contrast"] .btn-secondary,
 html[data-theme="high-contrast"] .bg-slate-200 {
   background-color: #1E293B !important;
   color: #FFFFFF !important;
   border: 2px solid #FFD700 !important;
+}
+
+html[data-theme="high-contrast"] kbd {
+  background-color: #1E293B !important;
+  color: #FFD700 !important;
+  border-color: #FFD700 !important;
 }
 
 html[data-theme="high-contrast"] a {
@@ -166,7 +285,7 @@ html[data-theme="grayscale"] {
   filter: grayscale(100%);
 }
 
-/* 3. MODO FILTRO DALTONISMO (Aumento de contraste y bordes de alta diferenciación) */
+/* 3. MODO FILTRO DALTONISMO */
 html[data-theme="daltonism"] {
   filter: contrast(125%) saturate(85%);
 }
@@ -175,7 +294,7 @@ html[data-theme="daltonism"] .border-interactive {
   border-width: 3px !important;
 }
 
-/* --- REGLA / GUÍA DE LECTURA VISUAL (COGNITIVA) --- */
+/* --- REGLA / GUÍA DE LECTURA VISUAL --- */
 .reading-guide-line {
   position: fixed;
   left: 0;
@@ -201,7 +320,7 @@ html[data-theme="daltonism"] .border-interactive {
   border-color: #2563EB !important;
 }
 
-/* --- ÁREAS TÁCTILES MÍNIMAS (44x44px según WCAG) --- */
+/* --- ÁREAS TÁCTILES MÍNIMAS --- */
 .touch-target-min {
   min-height: 44px;
   min-width: 44px;
@@ -210,7 +329,6 @@ html[data-theme="daltonism"] .border-interactive {
   justify-content: center;
 }
 
-/* Botones y campos accesibles */
 button, input, select, textarea {
   touch-action: manipulation;
 }

@@ -7,8 +7,6 @@ build/
 coverage/
 
 # Local environment and secrets
-.env
-.env.*
 !.env.example
 *.local
 
@@ -26,3 +24,4 @@ Thumbs.db
 # Project notes
 /gemini-code-1795054308500.md
 /readme_para_antigravity_tr_miteclaro.md
+config.bat
