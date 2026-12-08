@@ -7,6 +7,7 @@ export const INITIAL_USERS = [
   {
     id: 'user-comun',
     perfilCodigo: 'U1',
+    tramitesHistorial: [],
     cedula: '1718293041',
     nombres: 'José Carlos Fernández Morales',
     correo: 'jose.fernandez@universidad.edu.ec',
@@ -41,6 +42,7 @@ export const INITIAL_USERS = [
   {
     id: 'user-cognitivo',
     perfilCodigo: 'U2',
+    tramitesHistorial: [],
     cedula: '0912345678',
     nombres: 'Carlos Alberto Andrade Zambrano',
     correo: 'carlos.andrade@universidad.edu.ec',
@@ -83,6 +85,7 @@ export const INITIAL_USERS = [
   {
     id: 'user-visual',
     perfilCodigo: 'U3',
+    tramitesHistorial: [],
     cedula: '1723456789',
     nombres: 'Sofía Valentina Mendoza Carrera',
     correo: 'sofia.mendoza@universidad.edu.ec',

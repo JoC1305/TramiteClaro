@@ -11,7 +11,12 @@ export function UserProvider({ children }) {
     try {
       const saved = localStorage.getItem(USERS_STORAGE_KEY);
       if (saved) {
-        return JSON.parse(saved);
+        const parsed = JSON.parse(saved);
+        // Migración: asegurar que todos los usuarios tengan tramitesHistorial
+        return parsed.map(u => ({
+          tramitesHistorial: [],
+          ...u
+        }));
       }
     } catch (e) {
       console.warn('Error al recuperar usuarios de localStorage:', e);
@@ -28,7 +33,7 @@ export function UserProvider({ children }) {
     } catch (e) {
       console.warn('Error al recuperar usuario activo:', e);
     }
-    return users[0]?.id || 'user-sofia';
+    return users[0]?.id || 'user-comun';
   });
 
   const [lastSavedTime, setLastSavedTime] = useState(null);
@@ -68,6 +73,7 @@ export function UserProvider({ children }) {
     const user = {
       id: `user-${Date.now()}`,
       perfilCodigo: 'NUEVO',
+      tramitesHistorial: [],
       cedula: userData.cedula,
       nombres: userData.nombres.trim(),
       correo: email,
@@ -99,33 +105,69 @@ export function UserProvider({ children }) {
   const resetPassword = useCallback((email, password) => {
     const normalizedEmail = email.trim().toLowerCase();
     if (!users.some((user) => user.correo?.toLowerCase() === normalizedEmail)) return false;
-    setUsers((previous) => previous.map((user) => user.correo?.toLowerCase() === normalizedEmail ? { ...user, contrasena: password } : user));
+    setUsers((previous) => previous.map((user) =>
+      user.correo?.toLowerCase() === normalizedEmail ? { ...user, contrasena: password } : user
+    ));
     return true;
   }, [users]);
 
   // Actualizar datos del usuario activo (con simulación de guardado en segundo plano)
   const updateActiveUserData = useCallback((patch) => {
     setIsAutoSaving(true);
-    setUsers(prevUsers => {
-      return prevUsers.map(u => {
-        if (u.id === activeUserId) {
-          return {
-            ...u,
-            ...patch,
-            fechaActualizacion: new Date().toISOString()
-          };
-        }
-        return u;
-      });
-    });
-
+    setUsers(prevUsers =>
+      prevUsers.map(u => {
+        if (u.id !== activeUserId) return u;
+        return { ...u, ...patch, fechaActualizacion: new Date().toISOString() };
+      })
+    );
     setTimeout(() => {
       setIsAutoSaving(false);
       setLastSavedTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
     }, 400);
   }, [activeUserId]);
 
-  // Crear o clonar usuario
+  // Guardar un trámite completado en el historial del usuario activo
+  const saveCompletedTramite = useCallback((tramiteData) => {
+    setUsers(prevUsers =>
+      prevUsers.map(u => {
+        if (u.id !== activeUserId) return u;
+        const historial = Array.isArray(u.tramitesHistorial) ? u.tramitesHistorial : [];
+        const entry = {
+          id: `hist-${Date.now()}`,
+          tramiteId: tramiteData.tramiteId,
+          tramiteCodigo: tramiteData.tramiteCodigo,
+          tramiteTitulo: tramiteData.tramiteTitulo,
+          tramiteInstitucion: tramiteData.tramiteInstitucion,
+          tramitePictograma: tramiteData.tramitePictograma || '📄',
+          comprobanteCodigo: tramiteData.comprobanteCodigo,
+          formData: tramiteData.formData || {},
+          fechaCompletado: new Date().toISOString(),
+          estado: 'completado'
+        };
+        return {
+          ...u,
+          tramitesHistorial: [entry, ...historial],
+          fechaActualizacion: new Date().toISOString()
+        };
+      })
+    );
+  }, [activeUserId]);
+
+  // Actualizar solo las preferencias de accesibilidad guardadas en el perfil del usuario
+  const updateActiveUserA11y = useCallback((prefs) => {
+    setUsers(prevUsers =>
+      prevUsers.map(u => {
+        if (u.id !== activeUserId) return u;
+        return {
+          ...u,
+          a11yPreferences: { ...(u.a11yPreferences || {}), ...prefs },
+          fechaActualizacion: new Date().toISOString()
+        };
+      })
+    );
+  }, [activeUserId]);
+
+  // Restaurar usuarios de demostración iniciales
   const resetToInitialUsers = useCallback(() => {
     setUsers(INITIAL_USERS);
     setActiveUserId(INITIAL_USERS[0].id);
@@ -142,6 +184,8 @@ export function UserProvider({ children }) {
         createUser,
         resetPassword,
         updateActiveUserData,
+        saveCompletedTramite,
+        updateActiveUserA11y,
         resetToInitialUsers,
         isAutoSaving,
         lastSavedTime

@@ -1,56 +1,39 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
-  Search,
-  Volume2,
-  VolumeX,
-  FileText,
-  GraduationCap,
-  Award,
-  FileCheck,
-  CreditCard,
-  BookOpen,
-  CheckCircle2,
-  ArrowRight,
-  HelpCircle,
-  Sparkles,
-  Keyboard,
-  X
+  Search, Volume2, VolumeX, FileText, GraduationCap, Award, FileCheck,
+  CreditCard, BookOpen, CheckCircle2, ArrowRight, HelpCircle, Sparkles,
+  Keyboard, X, History, Clock, Download
 } from 'lucide-react';
 import { TRAMITES_CATALOGO, GLOSARIO_BUROCRATICO } from '../data/tramitesData';
 import { useAccessibility } from '../context/AccessibilityContext';
 import { useUser } from '../context/UserContext';
+import { downloadAccessibleCertificatePdf } from '../utils/accessiblePdf';
 
-const ICON_COMPONENTS = {
-  GraduationCap,
-  Award,
-  FileCheck,
-  CreditCard
-};
+const ICON_COMPONENTS = { GraduationCap, Award, FileCheck, CreditCard, FileText };
 
 const normalizeSearchText = (value = '') => value
-  .normalize('NFD')
-  .replace(/[\u0300-\u036f]/g, '')
-  .toLowerCase()
-  .replace(/[^a-z0-9\s]/g, ' ')
-  .replace(/\s+/g, ' ')
-  .trim();
+  .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  .replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
 
 const SEARCH_INTENTS = [
   { phrases: ['ayuda economica', 'no puedo pagar', 'pagar mis estudios', 'apoyo economico', 'necesito ayuda', 'buscar una beca'], term: 'beca' },
   { phrases: ['inscribirme', 'inscripcion', 'constancia de estudiante', 'estoy matriculado'], term: 'matricula' },
   { phrases: ['notas', 'calificaciones', 'record academico', 'historial academico'], term: 'record' },
-  { phrases: ['perdi mi carnet', 'credencial', 'documento de identidad', 'carnet'], term: 'carnet' }
+  { phrases: ['perdi mi carnet', 'credencial', 'documento de identidad', 'carnet'], term: 'carnet' },
+  { phrases: ['egresado', 'termine la carrera', 'constancia de egreso'], term: 'egresado' },
 ];
 
 const SEARCH_SUGGESTIONS = [
   { label: 'Beca o apoyo económico', query: 'beca' },
   { label: 'Certificado de matrícula', query: 'matricula' },
+  { label: 'Récord académico', query: 'record' },
   { label: 'Exoneración de matrícula', query: 'exoneracion' },
-  { label: 'Carnet estudiantil', query: 'carnet' }
+  { label: 'Carnet estudiantil', query: 'carnet' },
+  { label: 'Constancia de egresado', query: 'egresado' },
 ];
 
 export function DashboardTramites({ onSelectTramite }) {
-  const { speakText, isSpeaking, stopSpeech, settings, announceToScreenReader } = useAccessibility();
+  const { speakText, isSpeaking, stopSpeech, settings, announceToScreenReader, playSoundAlert } = useAccessibility();
   const { activeUser } = useUser();
   const [searchTerm, setSearchTerm] = useState('');
   const [isSearchFocused, setIsSearchFocused] = useState(false);
@@ -58,6 +41,7 @@ export function DashboardTramites({ onSelectTramite }) {
   const [isGlosarioOpen, setIsGlosarioOpen] = useState(false);
   const [tramiteAudioId, setTramiteAudioId] = useState(null);
   const [voiceMessage, setVoiceMessage] = useState('');
+  const [showHistorial, setShowHistorial] = useState(false);
   const [savedDrafts, setSavedDrafts] = useState({});
   const searchInputRef = useRef(null);
 
@@ -120,7 +104,7 @@ export function DashboardTramites({ onSelectTramite }) {
     ].join(' '));
     return searchableText.includes(effectiveQuery) || usefulTerms.some((term) => searchableText.includes(term));
   });
-  const pageSize = 2;
+  const pageSize = 4;
   const pageCount = Math.max(1, Math.ceil(filteredTramites.length / pageSize));
   const visibleTramites = filteredTramites.slice(catalogPage * pageSize, (catalogPage + 1) * pageSize);
 
@@ -239,6 +223,31 @@ export function DashboardTramites({ onSelectTramite }) {
           {voiceMessage && <p role="status" aria-live="polite" className="mt-2 text-sm font-semibold text-blue-900">{voiceMessage}</p>}
         </div>
       </section>
+
+      {/* 2b. Banner de trámites en progreso */}
+      {(() => {
+        const inProgress = Object.entries(savedDrafts);
+        if (inProgress.length === 0) return null;
+        return (
+          <div role="status" aria-live="polite" className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <Clock className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+              <div>
+                <p className="font-black text-amber-950 text-sm">
+                  Tienes {inProgress.length} trámite{inProgress.length > 1 ? 's' : ''} en progreso
+                </p>
+                <p className="text-xs text-amber-800 font-semibold mt-0.5">
+                  {inProgress.map(([codigo, p]) => {
+                    const t = TRAMITES_CATALOGO.find(tr => tr.codigo === codigo);
+                    return t ? `${t.pictograma} ${t.titulo} (paso ${p.fase} de 5)` : codigo;
+                  }).join(' · ')}
+                </p>
+              </div>
+            </div>
+            <span className="text-xs text-amber-700 font-bold shrink-0">Pulsa «Continuar trámite» en la tarjeta correspondiente →</span>
+          </div>
+        );
+      })()}
 
       {/* 3. Lista de Trámites con Pictogramas y Audio */}
       <section aria-labelledby="catalog-list-heading">
@@ -370,6 +379,83 @@ export function DashboardTramites({ onSelectTramite }) {
           </>
         )}
       </section>
+
+      {/* ── HISTORIAL DE TRÁMITES REALIZADOS ───────────────────────────────── */}
+      {(() => {
+        const historial = Array.isArray(activeUser.tramitesHistorial) ? activeUser.tramitesHistorial : [];
+        if (historial.length === 0) return null;
+        return (
+          <section aria-labelledby="historial-heading" className="space-y-4">
+            <div className="flex items-center justify-between flex-wrap gap-3">
+              <h2 id="historial-heading" className="text-xl font-black text-slate-900 flex items-center gap-2">
+                <History className="w-5 h-5 text-blue-700" aria-hidden="true" />
+                Mis Trámites Realizados ({historial.length})
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowHistorial(h => !h)}
+                className="touch-target-min px-4 py-2 rounded-xl border-2 border-slate-300 bg-white text-slate-800 font-bold text-xs hover:bg-slate-50"
+                aria-expanded={showHistorial}
+              >
+                {showHistorial ? 'Ocultar historial' : 'Ver historial completo'}
+              </button>
+            </div>
+
+            {/* Vista compacta: solo los 2 más recientes, o todos si showHistorial */}
+            <div className="space-y-3">
+              {(showHistorial ? historial : historial.slice(0, 2)).map((entry) => (
+                <article
+                  key={entry.id}
+                  className="bg-white rounded-2xl border-2 border-emerald-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm"
+                >
+                  <div className="flex items-start gap-3">
+                    <span className="text-2xl shrink-0" aria-hidden="true">{entry.tramitePictograma || '📄'}</span>
+                    <div className="space-y-0.5 min-w-0">
+                      <p className="font-black text-slate-900 text-sm truncate">{entry.tramiteTitulo}</p>
+                      <p className="text-xs text-slate-600 font-semibold">{entry.tramiteInstitucion}</p>
+                      <div className="flex items-center gap-2 flex-wrap mt-1">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[11px] font-black border border-emerald-200">
+                          <CheckCircle2 className="w-3 h-3" aria-hidden="true" /> Completado
+                        </span>
+                        <span className="text-[11px] text-slate-500 font-semibold flex items-center gap-1">
+                          <Clock className="w-3 h-3" aria-hidden="true" />
+                          {new Date(entry.fechaCompletado).toLocaleDateString('es-EC', { day: '2-digit', month: 'short', year: 'numeric' })}
+                        </span>
+                        <code className="text-[11px] font-mono text-blue-800 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">{entry.comprobanteCodigo}</code>
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const tramiteObj = TRAMITES_CATALOGO.find(t => t.id === entry.tramiteId) || { titulo: entry.tramiteTitulo, codigo: entry.tramiteCodigo, pictograma: entry.tramitePictograma };
+                      downloadAccessibleCertificatePdf({ tramite: tramiteObj, comprobanteCodigo: entry.comprobanteCodigo, formData: entry.formData || {}, activeUser });
+                      playSoundAlert('success');
+                      announceToScreenReader(`PDF de ${entry.tramiteTitulo} descargado.`, 'polite');
+                    }}
+                    className="touch-target-min shrink-0 px-4 py-2 rounded-xl bg-blue-800 hover:bg-blue-900 text-white font-black text-xs flex items-center gap-1.5 shadow-sm"
+                    aria-label={`Descargar PDF de ${entry.tramiteTitulo}`}
+                  >
+                    <Download className="w-4 h-4" aria-hidden="true" />
+                    <span>Descargar PDF</span>
+                  </button>
+                </article>
+              ))}
+            </div>
+
+            {!showHistorial && historial.length > 2 && (
+              <button
+                type="button"
+                onClick={() => setShowHistorial(true)}
+                className="touch-target-min w-full py-2.5 rounded-xl border-2 border-dashed border-slate-300 text-slate-700 font-bold text-sm hover:bg-slate-50"
+              >
+                Ver {historial.length - 2} trámite{historial.length - 2 > 1 ? 's' : ''} más...
+              </button>
+            )}
+          </section>
+        );
+      })()}
 
       {/* 4. Modal Glosario Visual */}
       {isGlosarioOpen && (

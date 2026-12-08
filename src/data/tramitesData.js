@@ -109,6 +109,57 @@ export const TRAMITES_CATALOGO = [
     ]
   },
   {
+    id: 'tramite-record',
+    codigo: 'TC-RCRD-05',
+    titulo: 'Récord Académico (Historial de Calificaciones)',
+    categoria: 'Académico',
+    institucion: 'Secretaría Académica Universitaria',
+    descripcionCorta: 'Documento oficial que muestra todas las materias cursadas y calificaciones obtenidas desde el inicio de la carrera.',
+    descripcionSencilla: 'Una hoja con todas tus notas de todas las materias que has tomado en la universidad.',
+    icono: 'FileText',
+    pictograma: '📋',
+    colorTema: 'teal',
+    tiempoEstimado: '3 minutos',
+    requisitos: [
+      'Cédula de identidad vigente.',
+      'Estar registrado como estudiante activo o egresado.'
+    ],
+    audioGuia: 'Este trámite te permite obtener tu Récord Académico oficial con todas las materias y calificaciones. Es útil para postular a becas, empleos o continuar estudios de posgrado.',
+    camposRequeridos: [
+      { id: 'cedula', label: 'Cédula de Identidad', tipo: 'text', placeholder: '1723456789', ayuda: '10 dígitos sin guiones.' },
+      { id: 'nombres', label: 'Nombres y Apellidos Completos', tipo: 'text', placeholder: 'Sofía Valentina Mendoza Carrera', ayuda: 'Tal como consta en tu cédula.' },
+      { id: 'carrera', label: 'Carrera Universitaria', tipo: 'text', placeholder: 'Derecho / Ingeniería en Sistemas', ayuda: 'Tu carrera de grado actual.' },
+      { id: 'semestre', label: 'Hasta qué Semestre o Nivel', tipo: 'select', opciones: ['1er Semestre', '2do Semestre', '3er Semestre', '4to Semestre', '5to Semestre', '6to Semestre', '7mo Semestre', '8vo Semestre', 'Egresado'], ayuda: 'Nivel hasta el que se incluirán las materias.' },
+      { id: 'motivo', label: 'Motivo de la solicitud', tipo: 'select', opciones: ['Postulación a Beca o Posgrado', 'Trámite de Empleo o Pasantía', 'Presentación a Concurso', 'Uso Personal'], ayuda: 'Para qué necesitas el récord.' }
+    ]
+  },
+  {
+    id: 'tramite-egresado',
+    codigo: 'TC-EGRS-06',
+    titulo: 'Constancia de Egresado',
+    categoria: 'Académico',
+    institucion: 'Dirección de Secretaría General',
+    descripcionCorta: 'Certificado oficial que acredita que has concluido todas las materias del plan de estudios y estás en proceso de titulación.',
+    descripcionSencilla: 'Un papel que confirma que ya terminaste todas tus materias y estás esperando obtener tu título.',
+    icono: 'GraduationCap',
+    pictograma: '🎓',
+    colorTema: 'emerald',
+    tiempoEstimado: '4 minutos',
+    requisitos: [
+      'Haber aprobado todas las materias del plan de estudios.',
+      'No tener materias reprobadas ni pendientes.',
+      'Cédula de identidad vigente.'
+    ],
+    audioGuia: 'Trámite para obtener tu Constancia de Egresado. Este documento certifica que terminaste todas las materias y sirve para aplicar a empleos, trámites de visas o iniciar el proceso de titulación.',
+    camposRequeridos: [
+      { id: 'cedula', label: 'Cédula de Identidad', tipo: 'text', placeholder: '1723456789', ayuda: '10 dígitos sin guiones.' },
+      { id: 'nombres', label: 'Nombres y Apellidos Completos', tipo: 'text', placeholder: 'Sofía Valentina Mendoza Carrera', ayuda: 'Tal como consta en tu cédula.' },
+      { id: 'carrera', label: 'Carrera en la que Egresaste', tipo: 'text', placeholder: 'Derecho', ayuda: 'Nombre completo de tu carrera.' },
+      { id: 'semestre', label: 'Fecha aproximada de egreso', tipo: 'select', opciones: ['Período octubre 2026 - marzo 2027', 'Período abril - septiembre 2026', 'Período octubre 2025 - marzo 2026', 'Período anterior'], ayuda: 'Semestre en que terminaste las materias.' },
+      { id: 'motivo', label: 'Finalidad del documento', tipo: 'select', opciones: ['Inicio de proceso de titulación', 'Postulación laboral', 'Trámite de visa o pasaporte', 'Uso personal'], ayuda: 'Para qué usarás la constancia.' }
+    ]
+  },
+  {
     id: 'tramite-carnet-accesible',
     codigo: 'TC-CARN-04',
     titulo: 'Carnet Estudiantil Accesible con Braille / NFC',

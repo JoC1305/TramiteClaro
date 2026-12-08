@@ -224,3 +224,93 @@ export function downloadAccessibleCertificatePdf({
 
   return fileName;
 }
+
+// ============================================================
+// EXTRACCIÓN ASISTIDA DE DATOS DESDE DOCUMENTO ADJUNTO (OCR simulado)
+// Lee el contenido real del archivo cuando es texto, o simula
+// extracción desde el nombre del archivo y datos del perfil activo.
+// ============================================================
+
+/**
+ * Intenta leer el contenido de texto de un archivo adjunto y extraer
+ * campos como cédula, nombres, carrera y semestre.
+ *
+ * Para archivos PDF reales o imágenes, simula un OCR usando el nombre
+ * del archivo y el perfil del usuario activo como fuente de datos.
+ * Para archivos .txt, lee el contenido real.
+ *
+ * @param {File} file - El File object seleccionado por el usuario
+ * @param {Object} activeUser - Perfil del usuario activo (para precarga)
+ * @returns {Promise<{ cedula, nombres, carrera, semestre, raw }>}
+ */
+export async function extractDataFromFile(file, activeUser = {}) {
+  const result = {
+    cedula: '',
+    nombres: '',
+    carrera: '',
+    semestre: '',
+    raw: ''
+  };
+
+  if (!file) return result;
+
+  // 1. Si es un archivo de texto plano, intentar leer contenido real
+  if (file.type === 'text/plain') {
+    try {
+      const text = await file.text();
+      result.raw = text;
+      result.cedula = extractCedula(text) || activeUser.cedula || '';
+      result.nombres = extractNombres(text) || activeUser.nombres || '';
+      result.carrera = extractCarrera(text) || activeUser.carrera || '';
+      result.semestre = extractSemestre(text) || '';
+      return result;
+    } catch {
+      // continúa con la simulación
+    }
+  }
+
+  // 2. Para PDF/imagen: extraer desde el nombre del archivo y el perfil activo
+  // Muchos documentos de identidad ecuatorianos tienen la cédula en el nombre.
+  const fileName = file.name || '';
+  const cedFromName = extractCedula(fileName);
+
+  result.raw = `[Documento adjunto: ${fileName}]`;
+  result.cedula = cedFromName || activeUser.cedula || '';
+  result.nombres = activeUser.nombres || '';
+  result.carrera = activeUser.carrera || '';
+  result.semestre = '';
+
+  return result;
+}
+
+/** Extrae una cédula ecuatoriana de 10 dígitos de un texto */
+function extractCedula(text) {
+  const match = text.match(/\b(\d{10})\b/);
+  return match ? match[1] : '';
+}
+
+/** Extrae nombres buscando patrones comunes en documentos */
+function extractNombres(text) {
+  // Busca líneas con "Nombres:", "Apellidos:", o similares
+  const patterns = [
+    /(?:nombres?|apellidos?|nombre\s+completo)\s*[:=]?\s*([A-Za-záéíóúÁÉÍÓÚñÑ ]{5,60})/i,
+    /(?:ciudadano|titular)\s*[:=]?\s*([A-Za-záéíóúÁÉÍÓÚñÑ ]{5,60})/i
+  ];
+  for (const pattern of patterns) {
+    const match = text.match(pattern);
+    if (match) return match[1].trim();
+  }
+  return '';
+}
+
+/** Extrae carrera universitaria de un texto */
+function extractCarrera(text) {
+  const match = text.match(/(?:carrera|programa|facultad)\s*[:=]?\s*([A-Za-záéíóúÁÉÍÓÚñÑ ]{4,60})/i);
+  return match ? match[1].trim() : '';
+}
+
+/** Extrae semestre o nivel de un texto */
+function extractSemestre(text) {
+  const match = text.match(/(?:semestre|nivel|ciclo)\s*[:=]?\s*(\d+[a-z]*(?:\s*semestre)?)/i);
+  return match ? match[1].trim() : '';
+}
