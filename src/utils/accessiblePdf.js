@@ -255,7 +255,7 @@ export async function extractDataFromFile(file, activeUser = {}) {
   if (!file) return result;
 
   // 1. Si es un archivo de texto plano, intentar leer contenido real
-  if (file.type === 'text/plain') {
+  if (file.type === 'text/plain' || file.name?.toLowerCase().endsWith('.txt')) {
     try {
       const text = await file.text();
       result.raw = text;
@@ -291,10 +291,10 @@ function extractCedula(text) {
 
 /** Extrae nombres buscando patrones comunes en documentos */
 function extractNombres(text) {
-  // Busca líneas con "Nombres:", "Apellidos:", o similares
+  // Busca líneas con "Nombres y Apellidos:", "Nombres:", "Nombre completo:", etc.
   const patterns = [
-    /(?:nombres?|apellidos?|nombre\s+completo)\s*[:=]?\s*([A-Za-záéíóúÁÉÍÓÚñÑ ]{5,60})/i,
-    /(?:ciudadano|titular)\s*[:=]?\s*([A-Za-záéíóúÁÉÍÓÚñÑ ]{5,60})/i
+    /(?:nombres?\s+y\s+apellidos?|nombre\s+completo|nombres?|apellidos?)\s*[:=]\s*([A-Za-záéíóúÁÉÍÓÚñÑ ]{4,65})/i,
+    /(?:ciudadano|titular|estudiante)\s*[:=]\s*([A-Za-záéíóúÁÉÍÓÚñÑ ]{4,65})/i
   ];
   for (const pattern of patterns) {
     const match = text.match(pattern);
@@ -311,6 +311,6 @@ function extractCarrera(text) {
 
 /** Extrae semestre o nivel de un texto */
 function extractSemestre(text) {
-  const match = text.match(/(?:semestre|nivel|ciclo)\s*[:=]?\s*(\d+[a-z]*(?:\s*semestre)?)/i);
+  const match = text.match(/(?:semestre|nivel|ciclo)\s*[:=]?\s*(\d+(?:er|do|to|mo|vo)?(?:\s*semestre)?)/i);
   return match ? match[1].trim() : '';
 }
