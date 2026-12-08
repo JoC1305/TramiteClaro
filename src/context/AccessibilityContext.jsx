@@ -204,13 +204,13 @@ export function AccessibilityProvider({ children }) {
 
   const applyPreferences = useCallback((prefs) => {
     if (!prefs) return;
-    setSettings(prev => ({
-      ...prev,
-      textSize: prefs.textSize || prev.textSize,
-      theme: prefs.theme || prev.theme,
-      spacing: prefs.spacing !== undefined ? prefs.spacing : prev.spacing,
-      plainLanguage: prefs.plainLanguage !== undefined ? prefs.plainLanguage : prev.plainLanguage,
-      focusHighlight: prefs.focusHighlight !== undefined ? prefs.focusHighlight : prev.focusHighlight
+    setSettings(() => ({
+      ...DEFAULT_SETTINGS,
+      textSize: prefs.textSize || DEFAULT_SETTINGS.textSize,
+      theme: prefs.theme || DEFAULT_SETTINGS.theme,
+      spacing: prefs.spacing !== undefined ? prefs.spacing : DEFAULT_SETTINGS.spacing,
+      plainLanguage: prefs.plainLanguage !== undefined ? prefs.plainLanguage : DEFAULT_SETTINGS.plainLanguage,
+      focusHighlight: prefs.focusHighlight !== undefined ? prefs.focusHighlight : DEFAULT_SETTINGS.focusHighlight
     }));
     announceToScreenReader('Preferencias de accesibilidad del perfil aplicadas con éxito.');
   }, [announceToScreenReader]);

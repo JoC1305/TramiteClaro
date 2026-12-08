@@ -25,6 +25,8 @@ function MainApp() {
   const [fichaStep, setFichaStep] = useState(1);
   const [isUserModalOpen, setIsUserModalOpen] = useState(false);
   const [hasSession, setHasSession] = useState(false);
+  const { endUserSession } = useUser();
+  const { resetAccessibility } = useAccessibility();
 
   const handleStartTramite = (tramite) => {
     setSelectedTramite(tramite);
@@ -40,7 +42,14 @@ function MainApp() {
       <Header 
         currentView={currentView}
         onNavigate={(view) => setCurrentView(view)}
-        onLogout={() => { setHasSession(false); setCurrentView('session'); }}
+        onLogout={() => {
+          endUserSession();
+          resetAccessibility();
+          setHasSession(false);
+          setCurrentView('session');
+          setSelectedTramite(TRAMITES_CATALOGO[0]);
+          setFichaStep(1);
+        }}
       />
 
       {/* 2. Contenido Principal */}
@@ -143,9 +152,14 @@ function MainApp() {
       {/* 4. Modales Globales */}
       <AccessibilityMenu />
 
-      <UserSelectorModal 
-        isOpen={isUserModalOpen} 
-        onClose={() => setIsUserModalOpen(false)} 
+      <UserSelectorModal
+        isOpen={isUserModalOpen}
+        onClose={() => setIsUserModalOpen(false)}
+        onUserChanged={() => {
+          setCurrentView('dashboard');
+          setSelectedTramite(TRAMITES_CATALOGO[0]);
+          setFichaStep(1);
+        }}
       />
 
     </div>

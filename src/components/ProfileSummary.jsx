@@ -21,7 +21,7 @@ import { useAccessibility } from '../context/AccessibilityContext';
 import { DISABILITY_TYPES, REASONABLE_ACCOMMODATIONS, FORMAT_OPTIONS } from '../data/mockUsers';
 
 export function ProfileSummary({ onEditStep, onOpenDemoTramite }) {
-  const { activeUser } = useUser();
+  const { activeUser, updateActiveUserData } = useUser();
   const { applyPreferences, speakText, isSpeaking, stopSpeech } = useAccessibility();
   const [appliedFeedback, setAppliedFeedback] = useState(false);
 
@@ -37,6 +37,7 @@ export function ProfileSummary({ onEditStep, onOpenDemoTramite }) {
       focusHighlight: true
     };
 
+    updateActiveUserData({ a11yPreferences: prefs });
     applyPreferences(prefs);
     setAppliedFeedback(true);
     setTimeout(() => setAppliedFeedback(false), 4000);
@@ -297,7 +298,7 @@ export function ProfileSummary({ onEditStep, onOpenDemoTramite }) {
       </div>
 
       {/* SECCIÓN DE ACCESO A TRÁMITES INSTITUCIONALES */}
-      <div className="bg-linear-to-r from-blue-50 to-teal-50 border-2 border-blue-300 p-6 rounded-2xl shadow-sm flex flex-col md:flex-row items-center justify-between gap-5">
+      <div className="bg-gradient-to-r from-blue-50 to-teal-50 border-2 border-blue-300 p-6 rounded-2xl shadow-sm flex flex-col md:flex-row items-center justify-between gap-5">
         <div className="space-y-1.5">
           <div className="flex items-center gap-2">
             <Award className="w-6 h-6 text-blue-700" aria-hidden="true" />

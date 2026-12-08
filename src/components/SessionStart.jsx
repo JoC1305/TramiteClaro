@@ -4,8 +4,8 @@ import { useUser } from '../context/UserContext';
 import { useAccessibility } from '../context/AccessibilityContext';
 
 export function SessionStart({ onStart }) {
-  const { users, switchUser, createUser, resetPassword } = useUser();
-  const { applyPreferences, isMenuOpen, setIsMenuOpen, isSpeaking, speakText, stopSpeech } = useAccessibility();
+  const { users, activeUserId, switchUser, clearUserSessionData, createUser, resetPassword } = useUser();
+  const { applyPreferences, resetAccessibility, isMenuOpen, setIsMenuOpen, isSpeaking, speakText, stopSpeech } = useAccessibility();
   const [applyA11y, setApplyA11y] = useState(true);
   const [error, setError] = useState('');
   const [mode, setMode] = useState('login');
@@ -79,6 +79,7 @@ export function SessionStart({ onStart }) {
       const result = createUser({ nombres: `${name.trim()} ${surname.trim()}`, cedula, telefono: normalizedPhone, correo: email, contrasena: password });
       if (!result.ok) { setError(result.message); return; }
       if (applyA11y && result.user.a11yPreferences) applyPreferences(result.user.a11yPreferences);
+      else resetAccessibility();
       onStart();
       return;
     }
@@ -86,8 +87,13 @@ export function SessionStart({ onStart }) {
     if (otpSent) {
       const otpUser = users.find((item) => item.correo?.toLowerCase() === email.trim().toLowerCase() && (item.contrasena ? item.contrasena === password : password === 'Demo123!'));
       if (!otpUser || otp !== '123456') { setError('El código no coincide. Para esta demostración, ingresa 123456.'); return; }
+      if (otpUser.id !== activeUserId) {
+        clearUserSessionData(activeUserId);
+        clearUserSessionData(otpUser.id);
+      }
       switchUser(otpUser.id);
       if (applyA11y && otpUser.a11yPreferences) applyPreferences(otpUser.a11yPreferences);
+      else resetAccessibility();
       onStart();
       return;
     }

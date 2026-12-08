@@ -3,6 +3,7 @@ import { INITIAL_USERS } from '../data/mockUsers';
 
 const USERS_STORAGE_KEY = 'tramiteclaro_users_db_v1';
 const ACTIVE_USER_ID_KEY = 'tramiteclaro_active_user_id_v1';
+const SESSION_STORAGE_PREFIX = 'tramiteclaro_session_';
 
 const UserContext = createContext(null);
 
@@ -33,6 +34,13 @@ export function UserProvider({ children }) {
 
   const [lastSavedTime, setLastSavedTime] = useState(null);
   const [isAutoSaving, setIsAutoSaving] = useState(false);
+  const [persistActiveUser, setPersistActiveUser] = useState(() => {
+    try {
+      return Boolean(localStorage.getItem(ACTIVE_USER_ID_KEY));
+    } catch {
+      return false;
+    }
+  });
 
   // Persistir usuarios
   useEffect(() => {
@@ -46,25 +54,61 @@ export function UserProvider({ children }) {
   // Persistir usuario activo
   useEffect(() => {
     try {
-      localStorage.setItem(ACTIVE_USER_ID_KEY, activeUserId);
+      if (persistActiveUser) {
+        localStorage.setItem(ACTIVE_USER_ID_KEY, activeUserId);
+      } else {
+        localStorage.removeItem(ACTIVE_USER_ID_KEY);
+      }
     } catch (e) {
       console.warn('Error al guardar activeUserId:', e);
     }
-  }, [activeUserId]);
+  }, [activeUserId, persistActiveUser]);
 
   const activeUser = users.find(u => u.id === activeUserId) || users[0];
 
   const switchUser = useCallback((userId) => {
     if (users.some(u => u.id === userId)) {
+      setPersistActiveUser(true);
       setActiveUserId(userId);
     }
   }, [users]);
+
+  const clearUserSessionData = useCallback((userId) => {
+    if (!userId || typeof window === 'undefined') return;
+
+    const prefix = `${SESSION_STORAGE_PREFIX}${encodeURIComponent(userId)}_`;
+    [window.localStorage, window.sessionStorage].forEach((storage) => {
+      try {
+        const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index))
+          .filter((key) => key?.startsWith(prefix));
+        keys.forEach((key) => storage.removeItem(key));
+      } catch (e) {
+        console.warn('No se pudieron limpiar los datos temporales de la sesión:', e);
+      }
+    });
+    // La antigua clave global podía dejar visibles los ajustes del usuario anterior.
+    try {
+      window.localStorage.removeItem('tramiteclaro_accessibility_settings_v1');
+      if (window.localStorage.getItem(ACTIVE_USER_ID_KEY) === userId) {
+        window.localStorage.removeItem(ACTIVE_USER_ID_KEY);
+      }
+    } catch (e) {
+      console.warn('No se pudieron limpiar los datos de sesión heredados:', e);
+    }
+  }, []);
+
+  const endUserSession = useCallback(() => {
+    clearUserSessionData(activeUserId);
+    setPersistActiveUser(false);
+  }, [activeUserId, clearUserSessionData]);
 
   const createUser = useCallback((userData) => {
     const email = userData.correo.trim().toLowerCase();
     if (users.some((user) => user.correo?.toLowerCase() === email || user.cedula === userData.cedula)) {
       return { ok: false, message: 'Ya existe una cuenta con ese correo o número de cédula. Inicia sesión con esa cuenta.' };
     }
+    clearUserSessionData(activeUserId);
+    setPersistActiveUser(true);
     const user = {
       id: `user-${Date.now()}`,
       perfilCodigo: 'NUEVO',
@@ -94,7 +138,7 @@ export function UserProvider({ children }) {
     setUsers((previous) => [...previous, user]);
     setActiveUserId(user.id);
     return { ok: true, user };
-  }, [users]);
+  }, [users, activeUserId, clearUserSessionData]);
 
   const resetPassword = useCallback((email, password) => {
     const normalizedEmail = email.trim().toLowerCase();
@@ -129,6 +173,7 @@ export function UserProvider({ children }) {
   const resetToInitialUsers = useCallback(() => {
     setUsers(INITIAL_USERS);
     setActiveUserId(INITIAL_USERS[0].id);
+    setPersistActiveUser(true);
     setLastSavedTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
   }, []);
 
@@ -139,6 +184,8 @@ export function UserProvider({ children }) {
         activeUser,
         activeUserId,
         switchUser,
+        clearUserSessionData,
+        endUserSession,
         createUser,
         resetPassword,
         updateActiveUserData,

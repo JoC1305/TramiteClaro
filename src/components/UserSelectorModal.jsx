@@ -8,13 +8,19 @@ import {
   Sparkles,
   Eye,
   Brain,
-  UserCheck
+  UserCheck,
+  ShieldAlert
 } from 'lucide-react';
 import { useUser } from '../context/UserContext';
 import { useAccessibility } from '../context/AccessibilityContext';
 
-export function UserSelectorModal({ isOpen, onClose }) {
-  const { users, activeUserId, switchUser } = useUser();
+const DEFAULT_A11Y_PREFERENCES = {
+  textSize: 'normal', theme: 'standard', spacing: false,
+  plainLanguage: true, focusHighlight: false, readingGuide: false, reducedMotion: false
+};
+
+export function UserSelectorModal({ isOpen, onClose, onUserChanged }) {
+  const { users, activeUserId, switchUser, clearUserSessionData } = useUser();
   const { applyPreferences } = useAccessibility();
   const [autoApplyA11y, setAutoApplyA11y] = useState(true);
   const closeBtnRef = useRef(null);
@@ -36,9 +42,15 @@ export function UserSelectorModal({ isOpen, onClose }) {
   if (!isOpen) return null;
 
   const handleSelect = (user) => {
+    const isChangingUser = user.id !== activeUserId;
+    if (isChangingUser) {
+      clearUserSessionData(activeUserId);
+      clearUserSessionData(user.id);
+    }
     switchUser(user.id);
-    if (autoApplyA11y && user.a11yPreferences) {
-      applyPreferences(user.a11yPreferences);
+    if (isChangingUser) {
+      applyPreferences(autoApplyA11y ? (user.a11yPreferences || DEFAULT_A11Y_PREFERENCES) : DEFAULT_A11Y_PREFERENCES);
+      onUserChanged?.();
     }
     onClose();
   };
@@ -93,6 +105,13 @@ export function UserSelectorModal({ isOpen, onClose }) {
             />
             <span>Adaptar automáticamente la interfaz a las preferencias registradas en cada perfil</span>
           </label>
+        </div>
+
+        <div className="mx-5 mt-4 flex items-start gap-3 rounded-xl border-2 border-amber-400 bg-amber-50 p-3 text-amber-950" role="note" aria-label="Aviso de seguridad">
+          <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+          <p className="text-xs font-semibold leading-relaxed">
+            <strong>Aviso de seguridad:</strong> esta demostración guarda perfiles y datos en el almacenamiento local de este navegador. No ingreses contraseñas ni información personal real. Cerrar sesión no borra los perfiles guardados; en un equipo compartido, elimina los datos del sitio al terminar.
+          </p>
         </div>
 
         {/* Lista de Usuarios (U1, U2, U3) */}
