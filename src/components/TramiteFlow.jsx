@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   ArrowLeft, ArrowRight, Upload, FileText, CheckCircle2, AlertCircle,
   Bot, Mic, MicOff, Download, Volume2, VolumeX, Clock, ShieldCheck,
-  Trash2, Keyboard, Check, AlertTriangle, Image, BookOpen, X
+  Trash2, Keyboard, Check, AlertTriangle, Image, BookOpen, Video, Captions
 } from 'lucide-react';
 import { useAccessibility } from '../context/AccessibilityContext';
 import { useUser } from '../context/UserContext';
@@ -111,6 +111,7 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
 
   const isPictograma = activeUser.formatoInstrucciones === 'pictogramas';
   const isAudioTTS   = activeUser.formatoInstrucciones === 'audio_tts';
+  const isLsec       = activeUser.formatoInstrucciones === 'lsec';
 
   // ── Estado de fases ──
   const [fase, setFase] = useState(1);
@@ -118,6 +119,7 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
   const [progressRestored, setProgressRestored] = useState(false);
   const [showExitDialog, setShowExitDialog] = useState(false);
   const [confirmedSubmission, setConfirmedSubmission] = useState(false);
+  const [showLsecTranscript, setShowLsecTranscript] = useState(false);
 
   // ── Fase 2: Documento ──
   const [fileUploaded, setFileUploaded] = useState(null);
@@ -140,6 +142,8 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
       ingresoFamiliar: '',
       tipoAyuda:       '',
       justificacion:   '',
+      porcentaje:      activeUser.porcentajeDiscapacidad ? String(activeUser.porcentajeDiscapacidad) : '',
+      numeroCarnet:    activeUser.carnetNumero || '',
       campus:          '',
       tipoRelieve:     '',
     };
@@ -219,12 +223,19 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
     motivo:  useRef(null),
   };
 
-  const AI_QUESTIONS = [
-    { field: 'cedula',   question: '¿Cuál es tu número de cédula de 10 dígitos?',              sample: activeUser.cedula  || '1723456789' },
-    { field: 'nombres',  question: '¿Cuáles son tus nombres y apellidos completos?',           sample: activeUser.nombres || 'Sofía Mendoza' },
-    { field: 'carrera',  question: '¿Qué carrera universitaria estás cursando actualmente?',   sample: activeUser.carrera || 'Derecho' },
-    { field: 'motivo',   question: '¿Para qué necesitas este documento?',                      sample: 'Trámite de Beca o Descuento' },
+  const tramiteFieldIds = new Set((tramite.camposRequeridos || []).map(c => c.id));
+  const ALL_AI_QUESTIONS = [
+    { field: 'cedula',          question: '¿Cuál es tu número de cédula de 10 dígitos?',              sample: activeUser.cedula  || '1723456789' },
+    { field: 'nombres',         question: '¿Cuáles son tus nombres y apellidos completos?',           sample: activeUser.nombres || 'Sofía Mendoza' },
+    { field: 'carrera',         question: '¿Qué carrera universitaria estás cursando actualmente?',   sample: activeUser.carrera || 'Derecho' },
+    { field: 'motivo',          question: '¿Para qué necesitas este documento?',                      sample: tramite.camposRequeridos?.find(c => c.id === 'motivo')?.opciones?.[0] || 'Uso Personal' },
+    { field: 'ingresoFamiliar', question: '¿Cuál es el ingreso mensual aproximado de tu hogar (USD)?',sample: '450' },
+    { field: 'justificacion',   question: '¿Qué apoyo necesitas prioritariamente para estudiar?',     sample: 'Requiero apoyo técnico y adaptaciones accesibles.' },
+    { field: 'porcentaje',      question: '¿Qué porcentaje figura en tu carnet de discapacidad?',     sample: String(activeUser.porcentajeDiscapacidad || 50) },
+    { field: 'numeroCarnet',    question: '¿Cuál es el código de tu carnet MSP o CONADIS?',           sample: activeUser.carnetNumero || 'MSP-09-441289' },
+    { field: 'campus',          question: '¿En qué campus o sede retirarás tu carnet?',               sample: 'Campus Central' },
   ];
+  const AI_QUESTIONS = ALL_AI_QUESTIONS.filter(q => tramiteFieldIds.has(q.field));
   const currentAiQuestion = AI_QUESTIONS[Math.min(aiQuestionIndex, AI_QUESTIONS.length - 1)];
   const progressKey = `tramiteclaro-progress-${activeUser.cedula || activeUser.id || 'demo'}-${tramite.codigo}`;
 
@@ -292,7 +303,8 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
     const allowedTypes = ['application/pdf', 'image/png', 'image/jpeg', 'text/plain'];
     const maxBytes = 5 * 1024 * 1024;
 
-    if (file.type && !allowedTypes.includes(file.type)) {
+    const isTxtByExt = file.name?.toLowerCase().endsWith('.txt');
+    if (file.type && !allowedTypes.includes(file.type) && !isTxtByExt) {
       const msg = 'Formato no compatible. Selecciona un archivo PDF, JPG, PNG o TXT.';
       setFileError(msg); playSoundAlert('error');
       announceToScreenReader(`Error al adjuntar archivo: ${msg}`, 'assertive');
@@ -319,13 +331,23 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
     const extracted = await extractDataFromFile(file, activeUser);
     setOcrRaw(extracted.raw);
 
+    // Emparejar semestre extraído con las opciones válidas del trámite (si aplica)
+    let matchedSemestre = extracted.semestre;
+    const semField = tramite.camposRequeridos?.find(c => c.id === 'semestre');
+    if (extracted.semestre && semField?.opciones) {
+      const foundOp = semField.opciones.find(op =>
+        op.toLowerCase().includes(extracted.semestre.toLowerCase().trim())
+      );
+      if (foundOp) matchedSemestre = foundOp;
+    }
+
     // Precarga los campos con lo que se extrajo
     setFormData(prev => ({
       ...prev,
       cedula:   extracted.cedula   || prev.cedula,
       nombres:  extracted.nombres  || prev.nombres,
       carrera:  extracted.carrera  || prev.carrera,
-      semestre: extracted.semestre || prev.semestre,
+      semestre: matchedSemestre    || prev.semestre,
     }));
 
     setIsExtracting(false);
@@ -418,11 +440,11 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
   // ── Validación (RF-19, RF-25) ──────────────────────────────────────────────
   const validateForm = () => {
     const errs = {};
-    if (!formData.cedula || !/^\d{10}$/.test(formData.cedula.trim()))
+    if (tramiteFieldIds.has('cedula') && (!formData.cedula || !/^\d{10}$/.test(formData.cedula.trim())))
       errs.cedula = { fieldLabel: 'Cédula de Identidad', pictogram: '🪪', message: 'La cédula debe tener exactamente 10 números.', howToFix: 'Escribe los 10 dígitos sin espacios ni guiones.' };
-    if (!formData.nombres || formData.nombres.trim().length < 3)
+    if (tramiteFieldIds.has('nombres') && (!formData.nombres || formData.nombres.trim().length < 3))
       errs.nombres = { fieldLabel: 'Nombres y Apellidos', pictogram: '👤', message: 'Escribe tus nombres y apellidos.', howToFix: 'Al menos 3 letras, tal como en tu cédula.' };
-    if (!formData.carrera || formData.carrera.trim().length < 3)
+    if (tramiteFieldIds.has('carrera') && (!formData.carrera || formData.carrera.trim().length < 3))
       errs.carrera = { fieldLabel: 'Carrera Universitaria', pictogram: '🎓', message: 'Indica tu carrera.', howToFix: 'Escribe el nombre de tu carrera.' };
 
     setFormErrors(errs);
@@ -496,10 +518,10 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
         </button>
 
         {/* Badge de modo de formato del usuario */}
-        {(isPictograma || isAudioTTS) && (
+        {(isPictograma || isAudioTTS || isLsec) && (
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black border-2 bg-amber-50 border-amber-300 text-amber-950">
-            {isPictograma ? <Image className="w-3.5 h-3.5" aria-hidden="true" /> : <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />}
-            Modo {isPictograma ? 'pictogramas' : 'audio activado'}
+            {isPictograma ? <Image className="w-3.5 h-3.5" aria-hidden="true" /> : isLsec ? <Video className="w-3.5 h-3.5" aria-hidden="true" /> : <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />}
+            Modo {isPictograma ? 'pictogramas' : isLsec ? 'LSEC (Lengua de Señas)' : 'audio activado'}
           </span>
         )}
       </div>
@@ -568,6 +590,71 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
           <div className="flex items-center gap-2 text-sm text-slate-700 font-semibold">
             <Clock className="w-4 h-4 text-blue-700" aria-hidden="true" />
             <span>Tiempo estimado: <strong>{tramite.tiempoEstimado}</strong></span>
+          </div>
+
+          {/* Placeholder de Video en Lengua de Señas Ecuatoriana (LSEC) — Punto 7 */}
+          <div
+            role="region"
+            aria-labelledby="lsec-placeholder-title"
+            className={`rounded-2xl border-2 p-5 space-y-4 ${
+              isLsec ? 'bg-indigo-50 border-indigo-400 ring-2 ring-indigo-200' : 'bg-slate-50 border-slate-200'
+            }`}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-indigo-100 border border-indigo-300 text-indigo-800 flex items-center justify-center shrink-0" aria-hidden="true">
+                  <Video className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 id="lsec-placeholder-title" className="text-sm font-black text-slate-900">
+                    Explicación en Lengua de Señas Ecuatoriana (LSEC)
+                  </h3>
+                  <p className="text-xs text-slate-700 font-medium">
+                    Apoyo visual con intérprete para personas sordas o con discapacidad auditiva
+                  </p>
+                </div>
+              </div>
+              <span className="inline-flex items-center gap-1 self-start sm:self-center px-2.5 py-1 rounded-full bg-indigo-100 border border-indigo-300 text-indigo-950 text-[11px] font-black">
+                <Captions className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Subtítulos incluidos</span>
+              </span>
+            </div>
+
+            <div className="rounded-2xl border-2 border-dashed border-indigo-300 bg-white p-6 text-center space-y-2">
+              <div className="w-14 h-14 rounded-full bg-indigo-100 text-indigo-800 flex items-center justify-center mx-auto border-2 border-indigo-200" aria-hidden="true">
+                <Video className="w-7 h-7" />
+              </div>
+              <p className="text-sm font-black text-slate-900">
+                Video en LSEC próximamente disponible para: {tramite.titulo}
+              </p>
+              <p className="text-xs text-slate-700 font-medium max-w-lg mx-auto">
+                Este espacio está reservado para el reproductor accesible con intérprete oficial en Lengua de Señas Ecuatoriana (LSEC) y subtítulos sincronizados. Mientras tanto, puedes revisar la transcripción completa en texto claro.
+              </p>
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowLsecTranscript((prev) => !prev)}
+                  aria-expanded={showLsecTranscript}
+                  aria-controls="lsec-transcript-box"
+                  className="touch-target-min px-4 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-black text-xs inline-flex items-center gap-2 focus:ring-4 focus:ring-amber-400"
+                >
+                  <Captions className="w-4 h-4" aria-hidden="true" />
+                  <span>{showLsecTranscript ? 'Ocultar transcripción del video' : 'Ver transcripción del video en texto claro'}</span>
+                </button>
+              </div>
+            </div>
+
+            {showLsecTranscript && (
+              <div
+                id="lsec-transcript-box"
+                className="p-4 rounded-xl bg-white border-2 border-indigo-200 text-sm text-slate-800 space-y-1.5"
+              >
+                <p className="text-xs font-black uppercase tracking-wider text-indigo-900">
+                  Transcripción en lenguaje claro:
+                </p>
+                <p className="leading-relaxed font-medium">{tramite.audioGuia}</p>
+              </div>
+            )}
           </div>
 
           {/* Glosario */}
@@ -694,6 +781,7 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
                 {formData.cedula && <div className="bg-white rounded-lg p-2 border border-emerald-200"><span className="font-black text-slate-700">Cédula:</span> <span className="font-semibold">{formData.cedula}</span></div>}
                 {formData.nombres && <div className="bg-white rounded-lg p-2 border border-emerald-200"><span className="font-black text-slate-700">Nombres:</span> <span className="font-semibold">{formData.nombres}</span></div>}
                 {formData.carrera && <div className="bg-white rounded-lg p-2 border border-emerald-200 col-span-2"><span className="font-black text-slate-700">Carrera:</span> <span className="font-semibold">{formData.carrera}</span></div>}
+                {formData.semestre && <div className="bg-white rounded-lg p-2 border border-emerald-200 col-span-2"><span className="font-black text-slate-700">Semestre detectado:</span> <span className="font-semibold">{formData.semestre}</span></div>}
               </div>
 
               <p className="text-xs text-emerald-900 font-semibold">
@@ -797,7 +885,7 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
           </div>
 
           {/* Panel del Asistente IA */}
-          {!isAiAssistantComplete && (
+          {!isAiAssistantComplete && AI_QUESTIONS.length > 0 && (
             <div className="bg-blue-950 rounded-3xl border-2 border-blue-800 p-5 sm:p-6 space-y-4 shadow-md">
               <div className="flex items-center gap-2">
                 <Bot className="w-6 h-6 text-amber-400" aria-hidden="true" />
@@ -829,10 +917,9 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
 
                 {userSpeechInput && !isReviewingAiAnswer && (
                   <div className="space-y-2">
-                    <p className="text-xs text-blue-300 font-semibold">Respuesta capturada:</p>
-                    <input type="text" value={userSpeechInput} onChange={e => setUserSpeechInput(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-white text-slate-900 font-semibold text-sm border-2 border-blue-300 focus:ring-2 focus:ring-amber-400"
-                      aria-label="Revisa y edita tu respuesta antes de confirmar" />
+                    <label htmlFor="ai-captured-answer" className="block text-xs text-blue-200 font-semibold">Respuesta capturada:</label>
+                    <input id="ai-captured-answer" type="text" value={userSpeechInput} onChange={e => setUserSpeechInput(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-white text-slate-900 font-semibold text-sm border-2 border-blue-300 focus:ring-2 focus:ring-amber-400" />
                     <button type="button"
                       onClick={() => { handleAiConfirmAnswer(currentAiQuestion.field, userSpeechInput); setUserSpeechInput(''); setDictationStatus(''); }}
                       className="touch-target-min w-full px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-black text-sm flex items-center justify-center gap-2">
