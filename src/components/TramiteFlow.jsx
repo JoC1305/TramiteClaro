@@ -127,19 +127,70 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
   const [extractionCompleted, setExtractionCompleted] = useState(false);
   const [ocrRaw, setOcrRaw] = useState('');
 
-  // ── Fase 3: Formulario ──
-  const [formData, setFormData] = useState({
-    cedula:         activeUser.cedula  || '',
-    nombres:        activeUser.nombres || '',
-    carrera:        activeUser.carrera || '',
-    semestre:       '',
-    motivo:         '',
-    ingresoFamiliar:'',
-    tipoAyuda:      '',
-    justificacion:  '',
-    campus:         '',
-    tipoRelieve:    '',
-  });
+  // ── Fase 3: Formulario — pre-selección inteligente desde el perfil del usuario ──
+  const getInitialFormData = () => {
+    // Para cada campo del trámite, si el perfil ya tiene un valor que encaje
+    // en las opciones del select lo pre-selecciona; si es texto libre lo pre-llena.
+    const defaults = {
+      cedula:          activeUser.cedula  || '',
+      nombres:         activeUser.nombres || '',
+      carrera:         activeUser.carrera || '',
+      semestre:        '',
+      motivo:          '',
+      ingresoFamiliar: '',
+      tipoAyuda:       '',
+      justificacion:   '',
+      campus:          '',
+      tipoRelieve:     '',
+    };
+
+    // Intentar pre-seleccionar "semestre" buscando coincidencia en las opciones del trámite
+    const semestresField = tramite.camposRequeridos?.find(c => c.id === 'semestre');
+    if (semestresField?.opciones && activeUser.carrera) {
+      // Extrae el semestre de la carrera del perfil si tiene formato "Carrera — Xmo Semestre"
+      const matchSemestre = activeUser.carrera.match(/(\d+[a-z]*\s*(?:semestre|semester|nivel|ciclo))/i);
+      if (matchSemestre) {
+        const found = semestresField.opciones.find(op =>
+          op.toLowerCase().includes(matchSemestre[1].toLowerCase().trim())
+        );
+        if (found) defaults.semestre = found;
+      }
+      // Si no encontró por carrera, toma la primera opción como valor por defecto
+      if (!defaults.semestre && semestresField.opciones.length > 0) {
+        defaults.semestre = semestresField.opciones[0];
+      }
+    }
+
+    // Pre-seleccionar "motivo" con la primera opción disponible
+    const motivoField = tramite.camposRequeridos?.find(c => c.id === 'motivo');
+    if (motivoField?.opciones?.length > 0) defaults.motivo = motivoField.opciones[0];
+
+    // Pre-seleccionar "tipoAyuda" con la primera opción si el usuario tiene discapacidad
+    const tipoAyudaField = tramite.camposRequeridos?.find(c => c.id === 'tipoAyuda');
+    if (tipoAyudaField?.opciones?.length > 0) defaults.tipoAyuda = tipoAyudaField.opciones[0];
+
+    // Pre-seleccionar "campus" con la primera opción
+    const campusField = tramite.camposRequeridos?.find(c => c.id === 'campus');
+    if (campusField?.opciones?.length > 0) defaults.campus = campusField.opciones[0];
+
+    // Pre-seleccionar "tipoRelieve" según el tipo de discapacidad del usuario
+    const tipoRelieveField = tramite.camposRequeridos?.find(c => c.id === 'tipoRelieve');
+    if (tipoRelieveField?.opciones?.length > 0) {
+      const tieneVisual = activeUser.tiposDiscapacidad?.includes('visual');
+      defaults.tipoRelieve = tieneVisual
+        ? (tipoRelieveField.opciones.find(op => op.toLowerCase().includes('braille')) || tipoRelieveField.opciones[0])
+        : tipoRelieveField.opciones[0];
+    }
+
+    // Pre-llenar justificación si el usuario tiene apoyos registrados
+    if (activeUser.apoyosRequeridos?.length > 0) {
+      defaults.justificacion = `Requiero apoyo para: ${activeUser.apoyosRequeridos.join(', ')}.`;
+    }
+
+    return defaults;
+  };
+
+  const [formData, setFormData] = useState(getInitialFormData);
   const [formErrors, setFormErrors] = useState({});
 
   // ── Fase 3: Asistente IA / Dictado ──
