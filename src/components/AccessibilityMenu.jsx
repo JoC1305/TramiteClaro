@@ -1,25 +1,23 @@
 import React, { useEffect, useRef } from 'react';
-import { 
-  X, 
-  RotateCcw, 
-  Type, 
-  Sun, 
-  Moon, 
-  Eye, 
-  AlignJustify, 
-  HelpCircle, 
-  Volume2, 
-  VolumeX, 
-  Check, 
-  Keyboard, 
-  MousePointer, 
-  Info,
+import {
+  X,
+  RotateCcw,
+  Type,
+  Sun,
+  Moon,
+  Eye,
+  AlignJustify,
+  HelpCircle,
+  Volume2,
+  VolumeX,
+  Keyboard,
+  MousePointer,
   Maximize2,
-  ExternalLink,
   ShieldCheck,
   Brain,
   Ear,
-  Accessibility
+  Accessibility,
+  Bell
 } from 'lucide-react';
 import { useAccessibility } from '../context/AccessibilityContext';
 
@@ -32,9 +30,12 @@ export function AccessibilityMenu() {
     setTheme,
     toggleSpacing,
     togglePlainLanguage,
+    toggleReducedMotion,
     toggleFocusHighlight,
     toggleReadingGuide,
-    toggleReducedMotion,
+    toggleSoundAlerts,
+    toggleMuteAssistantVoice,
+    toggleKeyboardShortcuts,
     resetAccessibility,
     isSpeaking,
     speakText,
@@ -44,14 +45,12 @@ export function AccessibilityMenu() {
   const closeButtonRef = useRef(null);
   const panelRef = useRef(null);
 
-  // Al abrir el menú, llevar el foco al botón de cerrar
   useEffect(() => {
     if (isMenuOpen && closeButtonRef.current) {
       setTimeout(() => closeButtonRef.current.focus(), 50);
     }
   }, [isMenuOpen]);
 
-  // Manejo de tecla Escape
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape' && isMenuOpen) {
@@ -65,7 +64,7 @@ export function AccessibilityMenu() {
   if (!isMenuOpen) return null;
 
   return (
-    <div 
+    <div
       className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm transition-opacity duration-200"
       aria-modal="true"
       role="dialog"
@@ -75,7 +74,7 @@ export function AccessibilityMenu() {
         if (e.target === e.currentTarget) setIsMenuOpen(false);
       }}
     >
-      <div 
+      <div
         ref={panelRef}
         className="w-full max-w-md sm:max-w-xl bg-white h-full shadow-2xl overflow-y-auto flex flex-col border-l-4 border-blue-800 transition-colors duration-200"
       >
@@ -90,11 +89,11 @@ export function AccessibilityMenu() {
                 Menú de Accesibilidad Universal
               </h2>
               <p className="text-xs text-blue-100 font-medium">
-                Pautas WCAG 2.2 (Perceptible, Operable, Comprensible, Robusto)
+                Personaliza la pantalla según tus necesidades de lectura y navegación
               </p>
             </div>
           </div>
-          
+
           <button
             ref={closeButtonRef}
             onClick={() => setIsMenuOpen(false)}
@@ -107,20 +106,16 @@ export function AccessibilityMenu() {
           </button>
         </div>
 
-        {/* Contenido categorizado según la especificación WCAG 2.2 */}
+        {/* Contenido categorizado WCAG 2.2 */}
         <div className="p-6 space-y-6 flex-1 text-slate-800">
-          
-          {/* ============================================================
-              1. CATEGORÍA VISUAL (WCAG 1.4.3, 1.4.4, 1.4.10, 1.4.11)
-              ============================================================ */}
+          {/* 1. CATEGORÍA VISUAL */}
           <div className="border-b-2 border-slate-200 pb-2">
             <span className="text-xs font-black uppercase tracking-wider text-blue-900 flex items-center gap-1.5">
-              <Eye className="w-4 h-4 text-blue-700" />
+              <Eye className="w-4 h-4 text-blue-700" aria-hidden="true" />
               <span>Categoría Visual — Perceptible</span>
             </span>
           </div>
 
-          {/* Tamaño de Texto Relativo (1.4.4 & 1.4.10 Reflow) */}
           <section aria-labelledby="heading-text-size" className="p-4 rounded-2xl bg-slate-50 border-2 border-slate-200 space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -129,7 +124,7 @@ export function AccessibilityMenu() {
                   Tamaño de Texto (rem adaptable sin desborde)
                 </h3>
               </div>
-              <span className="text-[11px] font-black text-slate-700 uppercase">WCAG AA</span>
+              <span className="text-[11px] font-black text-slate-700 uppercase">Texto</span>
             </div>
 
             <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-labelledby="heading-text-size">
@@ -180,13 +175,12 @@ export function AccessibilityMenu() {
             </div>
           </section>
 
-          {/* Modos de Contraste y Daltonismo (1.4.1, 1.4.3, 1.4.11) */}
           <section aria-labelledby="heading-contrast" className="p-4 rounded-2xl bg-slate-50 border-2 border-slate-200 space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Sun className="w-5 h-5 text-blue-700" aria-hidden="true" />
                 <h3 id="heading-contrast" className="font-black text-sm text-slate-900">
-                  Contraste y Color (WCAG AAA)
+                  Contraste y Color
                 </h3>
               </div>
               <span className="text-[11px] font-black text-slate-700">Relación ≥ 7:1</span>
@@ -204,7 +198,7 @@ export function AccessibilityMenu() {
                     : 'bg-white hover:bg-slate-100 text-slate-800 border-slate-300'
                 }`}
               >
-                <Sun className="w-4 h-4" />
+                <Sun className="w-4 h-4" aria-hidden="true" />
                 <span>Estándar</span>
               </button>
 
@@ -219,7 +213,7 @@ export function AccessibilityMenu() {
                     : 'bg-black text-white hover:bg-slate-900 border-amber-400'
                 }`}
               >
-                <Moon className="w-4 h-4 text-amber-400" />
+                <Moon className="w-4 h-4 text-amber-400" aria-hidden="true" />
                 <span>Alto Contraste</span>
               </button>
 
@@ -234,7 +228,7 @@ export function AccessibilityMenu() {
                     : 'bg-white hover:bg-slate-100 text-slate-800 border-slate-300'
                 }`}
               >
-                <span className="w-3.5 h-3.5 rounded-full bg-slate-400 border border-black" />
+                <span className="w-3.5 h-3.5 rounded-full bg-slate-400 border border-black" aria-hidden="true" />
                 <span>Escala de Grises</span>
               </button>
 
@@ -249,27 +243,24 @@ export function AccessibilityMenu() {
                     : 'bg-white hover:bg-slate-100 text-slate-800 border-slate-300'
                 }`}
               >
-                <Eye className="w-4 h-4" />
+                <Eye className="w-4 h-4" aria-hidden="true" />
                 <span>Filtro Daltonismo</span>
               </button>
             </div>
           </section>
 
-          {/* ============================================================
-              2. CATEGORÍA COGNITIVA (WCAG 3.1.3, 3.1.5, 3.3.2, 3.3.7)
-              ============================================================ */}
+          {/* 2. CATEGORÍA COGNITIVA */}
           <div className="border-b-2 border-slate-200 pb-2 pt-2">
             <span className="text-xs font-black uppercase tracking-wider text-blue-900 flex items-center gap-1.5">
-              <Brain className="w-4 h-4 text-blue-700" />
+              <Brain className="w-4 h-4 text-blue-700" aria-hidden="true" />
               <span>Categoría Cognitiva — Comprensible</span>
             </span>
           </div>
 
-          {/* Lenguaje Claro y Ejemplos Prácticos */}
           <section className="p-4 rounded-2xl bg-slate-50 border-2 border-slate-200 flex items-start justify-between gap-3">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
-                <HelpCircle className="w-5 h-5 text-blue-700" />
+                <HelpCircle className="w-5 h-5 text-blue-700" aria-hidden="true" />
                 <h3 className="font-black text-sm text-slate-900">
                   Lenguaje Claro y Ejemplos Contextuales
                 </h3>
@@ -278,7 +269,6 @@ export function AccessibilityMenu() {
                 Elimina tecnicismos burocráticos y muestra guías prácticas bajo cada campo.
               </p>
             </div>
-
             <button
               type="button"
               onClick={togglePlainLanguage}
@@ -289,29 +279,14 @@ export function AccessibilityMenu() {
               }`}
               aria-label="Activar modo lenguaje claro"
             >
-              <span
-                className={`pointer-events-none inline-block h-7 w-7 rounded-full bg-white shadow transition transform ${
-                  settings.plainLanguage ? 'translate-x-6' : 'translate-x-0'
-                }`}
-              />
+              <span className={`pointer-events-none inline-block h-7 w-7 rounded-full bg-white shadow transition transform ${settings.plainLanguage ? 'translate-x-6' : 'translate-x-0'}`} />
             </button>
           </section>
 
-          <section className="p-4 rounded-2xl bg-slate-50 border-2 border-slate-200 flex items-start justify-between gap-3">
-            <div className="space-y-1">
-              <h3 className="font-black text-sm text-slate-900">Reducir animaciones</h3>
-              <p className="text-xs text-slate-700 font-medium">Reduce movimientos y transiciones de la interfaz.</p>
-            </div>
-            <button type="button" onClick={toggleReducedMotion} role="switch" aria-checked={settings.reducedMotion} aria-label="Reducir animaciones" className={`touch-target-min relative inline-flex h-8 w-14 shrink-0 rounded-full border-2 border-transparent ${settings.reducedMotion ? 'bg-blue-800' : 'bg-slate-300'}`}>
-              <span className={`pointer-events-none inline-block h-7 w-7 rounded-full bg-white shadow transition transform ${settings.reducedMotion ? 'translate-x-6' : 'translate-x-0'}`} />
-            </button>
-          </section>
-
-          {/* Mayor Espaciado de Lectura (Dislexia / Fatiga) */}
           <section className="p-4 rounded-2xl bg-slate-50 border-2 border-slate-200 flex items-start justify-between gap-3">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
-                <AlignJustify className="w-5 h-5 text-blue-700" />
+                <AlignJustify className="w-5 h-5 text-blue-700" aria-hidden="true" />
                 <h3 className="font-black text-sm text-slate-900">
                   Mayor Espaciado e Interlineado (1.8)
                 </h3>
@@ -320,7 +295,6 @@ export function AccessibilityMenu() {
                 Aumenta separación entre líneas y letras para facilitar lectura sin fatiga.
               </p>
             </div>
-
             <button
               type="button"
               onClick={toggleSpacing}
@@ -331,19 +305,38 @@ export function AccessibilityMenu() {
               }`}
               aria-label="Activar mayor espaciado"
             >
-              <span
-                className={`pointer-events-none inline-block h-7 w-7 rounded-full bg-white shadow transition transform ${
-                  settings.spacing ? 'translate-x-6' : 'translate-x-0'
-                }`}
-              />
+              <span className={`pointer-events-none inline-block h-7 w-7 rounded-full bg-white shadow transition transform ${settings.spacing ? 'translate-x-6' : 'translate-x-0'}`} />
             </button>
           </section>
 
-          {/* Regla / Guía de Lectura Visual */}
           <section className="p-4 rounded-2xl bg-slate-50 border-2 border-slate-200 flex items-start justify-between gap-3">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
-                <Maximize2 className="w-5 h-5 text-blue-700" />
+                <Accessibility className="w-5 h-5 text-blue-700" aria-hidden="true" />
+                <h3 className="font-black text-sm text-slate-900">Reducir movimiento</h3>
+              </div>
+              <p className="text-xs text-slate-700 font-medium">
+                Reduce animaciones y transiciones de la interfaz.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={toggleReducedMotion}
+              role="switch"
+              aria-checked={settings.reducedMotion}
+              className={`touch-target-min relative inline-flex h-8 w-14 shrink-0 rounded-full border-2 border-transparent transition-colors ${
+                settings.reducedMotion ? 'bg-blue-800' : 'bg-slate-300'
+              }`}
+              aria-label="Activar reducción de movimiento"
+            >
+              <span className={`pointer-events-none inline-block h-7 w-7 rounded-full bg-white shadow transition transform ${settings.reducedMotion ? 'translate-x-6' : 'translate-x-0'}`} />
+            </button>
+          </section>
+
+          <section className="p-4 rounded-2xl bg-slate-50 border-2 border-slate-200 flex items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Maximize2 className="w-5 h-5 text-blue-700" aria-hidden="true" />
                 <h3 className="font-black text-sm text-slate-900">
                   Regla Guía de Lectura
                 </h3>
@@ -352,7 +345,6 @@ export function AccessibilityMenu() {
                 Franja horizontal que acompaña el cursor para no perder el renglón.
               </p>
             </div>
-
             <button
               type="button"
               onClick={toggleReadingGuide}
@@ -363,28 +355,76 @@ export function AccessibilityMenu() {
               }`}
               aria-label="Activar regla guía de lectura"
             >
-              <span
-                className={`pointer-events-none inline-block h-7 w-7 rounded-full bg-white shadow transition transform ${
-                  settings.readingGuide ? 'translate-x-6' : 'translate-x-0'
-                }`}
-              />
+              <span className={`pointer-events-none inline-block h-7 w-7 rounded-full bg-white shadow transition transform ${settings.readingGuide ? 'translate-x-6' : 'translate-x-0'}`} />
             </button>
           </section>
 
-          {/* ============================================================
-              3. CATEGORÍA AUDITIVA (WCAG 1.2.1, 1.4.2)
-              ============================================================ */}
+          {/* 3. CATEGORÍA AUDITIVA (WCAG 1.4.2, 3.3.1 — RF-19, RF-20, RF-24) */}
           <div className="border-b-2 border-slate-200 pb-2 pt-2">
             <span className="text-xs font-black uppercase tracking-wider text-blue-900 flex items-center gap-1.5">
-              <Ear className="w-4 h-4 text-blue-700" />
-              <span>Categoría Auditiva — Perceptible</span>
+              <Ear className="w-4 h-4 text-blue-700" aria-hidden="true" />
+              <span>Categoría Auditiva — Perceptible y Control de Audio</span>
             </span>
           </div>
+
+          {/* Silenciar voz propia del asistente (RF-24 / WCAG 1.4.2) */}
+          <section className="p-4 rounded-2xl bg-slate-50 border-2 border-slate-200 flex items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <VolumeX className="w-5 h-5 text-blue-700" aria-hidden="true" />
+                <h3 className="font-black text-sm text-slate-900">
+                  Silenciar voz del asistente (Modo Lector de Pantalla)
+                </h3>
+              </div>
+              <p className="text-xs text-slate-700 font-medium">
+                Evita que la voz propia del asistente se cruce con tu lector de pantalla.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={toggleMuteAssistantVoice}
+              role="switch"
+              aria-checked={settings.muteAssistantVoice}
+              className={`touch-target-min relative inline-flex h-8 w-14 shrink-0 rounded-full border-2 border-transparent transition-colors ${
+                settings.muteAssistantVoice ? 'bg-blue-800' : 'bg-slate-300'
+              }`}
+              aria-label="Silenciar la voz del asistente para usar con lector de pantalla"
+            >
+              <span className={`pointer-events-none inline-block h-7 w-7 rounded-full bg-white shadow transition transform ${settings.muteAssistantVoice ? 'translate-x-6' : 'translate-x-0'}`} />
+            </button>
+          </section>
+
+          {/* Alertas sonoras opcionales de error y éxito (RF-19, RF-20 / WCAG 3.3.1) */}
+          <section className="p-4 rounded-2xl bg-slate-50 border-2 border-slate-200 flex items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Bell className="w-5 h-5 text-blue-700" aria-hidden="true" />
+                <h3 className="font-black text-sm text-slate-900">
+                  Alertas sonoras opcionales de error y éxito
+                </h3>
+              </div>
+              <p className="text-xs text-slate-700 font-medium">
+                Emite un tono breve y suave al detectar un error o confirmar un envío.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={toggleSoundAlerts}
+              role="switch"
+              aria-checked={settings.soundAlerts}
+              className={`touch-target-min relative inline-flex h-8 w-14 shrink-0 rounded-full border-2 border-transparent transition-colors ${
+                settings.soundAlerts ? 'bg-blue-800' : 'bg-slate-300'
+              }`}
+              aria-label="Activar alertas sonoras opcionales de error y éxito"
+            >
+              <span className={`pointer-events-none inline-block h-7 w-7 rounded-full bg-white shadow transition transform ${settings.soundAlerts ? 'translate-x-6' : 'translate-x-0'}`} />
+            </button>
+          </section>
 
           <section aria-labelledby="heading-tts" className="p-4 rounded-2xl bg-slate-50 border-2 border-slate-200 space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Volume2 className="w-5 h-5 text-blue-700" />
+                <Volume2 className="w-5 h-5 text-blue-700" aria-hidden="true" />
                 <h3 id="heading-tts" className="font-black text-sm text-slate-900">
                   Lectura en Voz Alta Nativa (TTS)
                 </h3>
@@ -395,16 +435,14 @@ export function AccessibilityMenu() {
                 </span>
               )}
             </div>
-
             <p className="text-xs text-slate-700 font-medium">
               Voz sintética del navegador para escuchar instrucciones y preguntas sin exigir lectura visual.
             </p>
-
             <button
               type="button"
               onClick={() => {
                 if (isSpeaking) stopSpeech();
-                else speakText('TrámiteClaro: sistema accesible para trámites públicos y universitarios.');
+                else speakText('TrámiteClaro: sistema accesible para trámites públicos y universitarios.', { force: true });
               }}
               className={`touch-target-min w-full p-2.5 rounded-xl border-2 font-bold text-xs flex items-center justify-center gap-2 transition-all ${
                 isSpeaking ? 'bg-amber-400 text-black border-black font-black' : 'bg-blue-800 text-white border-blue-950'
@@ -412,42 +450,38 @@ export function AccessibilityMenu() {
             >
               {isSpeaking ? (
                 <>
-                  <VolumeX className="w-4 h-4" />
+                  <VolumeX className="w-4 h-4" aria-hidden="true" />
                   <span>Detener lectura</span>
                 </>
               ) : (
                 <>
-                  <Volume2 className="w-4 h-4" />
+                  <Volume2 className="w-4 h-4" aria-hidden="true" />
                   <span>Probar voz sintética en español</span>
                 </>
               )}
             </button>
           </section>
 
-          {/* ============================================================
-              4. CATEGORÍA MOTRIZ / TECLADO (WCAG 2.1.1, 2.4.7, 2.4.11, 2.5.8)
-              ============================================================ */}
+          {/* 4. CATEGORÍA MOTRIZ / TECLADO */}
           <div className="border-b-2 border-slate-200 pb-2 pt-2">
             <span className="text-xs font-black uppercase tracking-wider text-blue-900 flex items-center gap-1.5">
-              <Keyboard className="w-4 h-4 text-blue-700" />
+              <Keyboard className="w-4 h-4 text-blue-700" aria-hidden="true" />
               <span>Categoría Motriz — Operable</span>
             </span>
           </div>
 
-          {/* Resaltado de Foco Reforzado (WCAG 2.4.7 / 2.4.11) */}
           <section className="p-4 rounded-2xl bg-slate-50 border-2 border-slate-200 flex items-start justify-between gap-3">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
-                <MousePointer className="w-5 h-5 text-blue-700" />
+                <MousePointer className="w-5 h-5 text-blue-700" aria-hidden="true" />
                 <h3 className="font-black text-sm text-slate-900">
                   Resaltado de Foco y Enlaces (4px)
                 </h3>
               </div>
               <p className="text-xs text-slate-700 font-medium">
-                Contorno amarillo visible en el elemento activo y subrayado en todos los enlaces.
+                Muestra un contorno más visible en el elemento activo y subraya los enlaces.
               </p>
             </div>
-
             <button
               type="button"
               onClick={toggleFocusHighlight}
@@ -458,25 +492,46 @@ export function AccessibilityMenu() {
               }`}
               aria-label="Activar resaltado de foco reforzado"
             >
-              <span
-                className={`pointer-events-none inline-block h-7 w-7 rounded-full bg-white shadow transition transform ${
-                  settings.focusHighlight ? 'translate-x-6' : 'translate-x-0'
-                }`}
-              />
+              <span className={`pointer-events-none inline-block h-7 w-7 rounded-full bg-white shadow transition transform ${settings.focusHighlight ? 'translate-x-6' : 'translate-x-0'}`} />
             </button>
           </section>
 
-          {/* Referencias Públicas de Accesibilidad */}
+          {/* Atajos de teclado (WCAG 2.1.4 · RF-22) */}
+          <section className="p-4 rounded-2xl bg-slate-50 border-2 border-slate-200 flex items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Keyboard className="w-5 h-5 text-blue-700" aria-hidden="true" />
+                <h3 className="font-black text-sm text-slate-900">
+                  Atajos de teclado rápidos (Alt+B, Alt+A)
+                </h3>
+              </div>
+              <p className="text-xs text-slate-700 font-medium">
+                Activa o desactiva los atajos de teclado para evitar pulsaciones accidentales.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={toggleKeyboardShortcuts}
+              role="switch"
+              aria-checked={settings.keyboardShortcuts}
+              className={`touch-target-min relative inline-flex h-8 w-14 shrink-0 rounded-full border-2 border-transparent transition-colors ${
+                settings.keyboardShortcuts ? 'bg-blue-800' : 'bg-slate-300'
+              }`}
+              aria-label="Activar o desactivar atajos de teclado"
+            >
+              <span className={`pointer-events-none inline-block h-7 w-7 rounded-full bg-white shadow transition transform ${settings.keyboardShortcuts ? 'translate-x-6' : 'translate-x-0'}`} />
+            </button>
+          </section>
+
           <div className="p-4 rounded-2xl bg-blue-50 border border-blue-200 text-xs text-blue-950 space-y-1.5">
             <p className="font-black flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 text-blue-800" />
+              <ShieldCheck className="w-4 h-4 text-blue-800" aria-hidden="true" />
               <span>Estándares de Portales Públicos Referenciados:</span>
             </p>
             <p className="text-[11px] text-blue-900">
               Inspirado en los portales públicos de accesibilidad del <strong>Ayuntamiento de Soto del Real (España)</strong> y el <strong>Gobierno de México (gob.mx)</strong>.
             </p>
           </div>
-
         </div>
 
         {/* Pie del Panel */}
@@ -487,7 +542,7 @@ export function AccessibilityMenu() {
             className="touch-target-min flex-1 px-4 py-3 rounded-xl bg-white hover:bg-rose-50 border-2 border-slate-300 hover:border-rose-400 text-rose-700 font-black text-xs flex items-center justify-center gap-2 shadow-xs transition-all"
             title="Devuelve todos los ajustes a su estado original (Alt + R)"
           >
-            <RotateCcw className="w-4 h-4" />
+            <RotateCcw className="w-4 h-4" aria-hidden="true" />
             <span>Restablecer ajustes</span>
           </button>
 
@@ -499,7 +554,6 @@ export function AccessibilityMenu() {
             Cerrar panel
           </button>
         </div>
-
       </div>
     </div>
   );

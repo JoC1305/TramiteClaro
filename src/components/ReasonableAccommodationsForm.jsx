@@ -148,6 +148,17 @@ export function ReasonableAccommodationsForm({ onPrevStep, onNextStep }) {
     e.preventDefault();
     if (validateForm()) {
       updateActiveUserData(formData);
+
+      // Sincronizar a11yPreferences con el formato y apoyos elegidos
+      const nextPrefs = {
+        ...(activeUser.a11yPreferences || {}),
+        muteAssistantVoice: formData.formatoInstrucciones === 'audio_tts' ? false : (activeUser.a11yPreferences?.muteAssistantVoice || false),
+        soundAlerts: formData.apoyosRequeridos?.includes('lectura_voz_alta') ? true : (activeUser.a11yPreferences?.soundAlerts !== undefined ? activeUser.a11yPreferences.soundAlerts : true),
+        theme: formData.apoyosRequeridos?.includes('alto_contraste_default') ? 'high-contrast' : (activeUser.a11yPreferences?.theme || 'standard'),
+        spacing: formData.apoyosRequeridos?.includes('tiempo_extendido') ? true : (activeUser.a11yPreferences?.spacing || false),
+      };
+      updateActiveUserData({ a11yPreferences: nextPrefs });
+
       onNextStep();
     }
   };

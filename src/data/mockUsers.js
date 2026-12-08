@@ -1,15 +1,17 @@
 // ============================================================
 // PERFILES DE USUARIOS OFICIALES - TRÁMITECLARO
-// Basado en gemini-code-1795054308500.md (U1, U2, U3)
+// Basado en F1 y F2 (U1, U2, U3)
 // ============================================================
 
 export const INITIAL_USERS = [
   {
     id: 'user-comun',
     perfilCodigo: 'U1',
+    tramitesHistorial: [],
     cedula: '1718293041',
     nombres: 'José Carlos Fernández Morales',
     correo: 'jose.fernandez@universidad.edu.ec',
+    contrasena: '123456',
     telefono: '0995123456',
     ciudad: 'Quito, Pichincha',
     universidad: 'Universidad Central del Ecuador (UCE)',
@@ -32,15 +34,19 @@ export const INITIAL_USERS = [
       theme: 'standard',
       spacing: false,
       plainLanguage: true,
-      focusHighlight: false
+      focusHighlight: false,
+      soundAlerts: false,
+      muteAssistantVoice: false
     }
   },
   {
     id: 'user-cognitivo',
     perfilCodigo: 'U2',
+    tramitesHistorial: [],
     cedula: '0912345678',
     nombres: 'Carlos Alberto Andrade Zambrano',
     correo: 'carlos.andrade@universidad.edu.ec',
+    contrasena: '123456',
     telefono: '0984567890',
     ciudad: 'Guayaquil, Guayas',
     universidad: 'Universidad de Guayaquil (UG)',
@@ -71,22 +77,26 @@ export const INITIAL_USERS = [
       theme: 'standard',
       spacing: true,
       plainLanguage: true,
-      focusHighlight: true
+      focusHighlight: true,
+      soundAlerts: true,
+      muteAssistantVoice: false
     }
   },
   {
     id: 'user-visual',
     perfilCodigo: 'U3',
+    tramitesHistorial: [],
     cedula: '1723456789',
     nombres: 'Sofía Valentina Mendoza Carrera',
     correo: 'sofia.mendoza@universidad.edu.ec',
+    contrasena: '123456',
     telefono: '0998123456',
     ciudad: 'Quito, Pichincha',
     universidad: 'Universidad Central del Ecuador (UCE)',
     carrera: 'Derecho — 5to Semestre',
     avatar: '👩‍🦯',
     perfilTitulo: 'Estudiante con Ceguera (U3)',
-    perfilDescripcion: 'Dependencia total de lector de pantalla (JAWS/NVDA) y teclado. Exige jerarquía de encabezados y atajos.',
+    perfilDescripcion: 'Navegación con lector de pantalla y teclado, verificación por voz o SMS y asistente en modo silencioso.',
     tieneDiscapacidad: 'si',
     tiposDiscapacidad: ['visual'],
     descripcionDiscapacidad: 'Ceguera total bilateral. Navegación exclusiva por teclado y lector de pantalla.',
@@ -110,7 +120,9 @@ export const INITIAL_USERS = [
       theme: 'high-contrast',
       spacing: true,
       plainLanguage: true,
-      focusHighlight: true
+      focusHighlight: true,
+      soundAlerts: true,
+      muteAssistantVoice: true
     }
   }
 ];

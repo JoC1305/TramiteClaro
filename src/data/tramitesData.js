@@ -41,12 +41,13 @@ export const TRAMITES_CATALOGO = [
     descripcionCorta: 'Documento oficial que certifica que eres estudiante regular legalmente matriculado en el semestre en curso.',
     descripcionSencilla: 'Una hoja oficial que demuestra que estás estudiando en la universidad en este ciclo académico.',
     icono: 'GraduationCap',
+    pictograma: '🎓',
     colorTema: 'blue',
     tiempoEstimado: '3 minutos',
     requisitos: [
       'Cédula de identidad (PDF o imagen legible).',
-      'Estar registrado en el período académico activo.',
-      'No registrar impedimentos administrativos o adeudos.'
+      'Tener matrícula en el período actual.',
+      'No tener pagos pendientes ni problemas administrativos.'
     ],
     audioGuia: 'Este trámite te permite obtener tu Certificado de Matrícula oficial. Solo necesitas adjuntar tu cédula y confirmar tus datos personales. El certificado se genera de inmediato en formato PDF accesible.',
     camposRequeridos: [
@@ -66,12 +67,13 @@ export const TRAMITES_CATALOGO = [
     descripcionCorta: 'Subsidio económico mensual y asignación de ayudas técnicas para estudiantes con discapacidad o situación de vulnerabilidad.',
     descripcionSencilla: 'Apoyo de dinero y herramientas (computadoras adaptadas, transporte) para estudiantes que lo necesitan.',
     icono: 'Award',
+    pictograma: '💰',
     colorTema: 'emerald',
     tiempoEstimado: '5 minutos',
     requisitos: [
       'Cédula de identidad o pasaporte.',
-      'Carnet CONADIS o certificado médico MSP (si aplica).',
-      'Breve justificación de los requerimientos de accesibilidad.'
+      'Carnet de discapacidad o certificado médico (si lo tienes).',
+      'Explica brevemente qué apoyo necesitas para estudiar.'
     ],
     audioGuia: 'Trámite de postulación a Beca de Inclusión. Te guiaremos paso a paso para solicitar ayuda económica y adaptaciones académicas. Si ya registraste tu carnet CONADIS, tus datos se completarán solos.',
     camposRequeridos: [
@@ -91,11 +93,12 @@ export const TRAMITES_CATALOGO = [
     descripcionCorta: 'Aplicación del 100% de gratuidad y descuento en aranceles conforme a la Ley Orgánica de Discapacidades.',
     descripcionSencilla: 'Trámite para que no te cobren matrícula ni valores por estudiar si tienes carnet de discapacidad.',
     icono: 'FileCheck',
+    pictograma: '🧾',
     colorTema: 'amber',
     tiempoEstimado: '4 minutos',
     requisitos: [
-      'Carnet CONADIS o informe oficial MSP.',
-      'Cédula de identidad ecuatoriana vigente.'
+      'Carnet de discapacidad o informe médico oficial.',
+      'Cédula ecuatoriana que no esté vencida.'
     ],
     audioGuia: 'Solicitud de exoneración total de aranceles. La ley te garantiza educación sin cobro de matrícula si tienes discapacidad. Tus datos serán cruzados con el MSP de forma inmediata.',
     camposRequeridos: [
@@ -103,6 +106,57 @@ export const TRAMITES_CATALOGO = [
       { id: 'nombres', label: 'Nombres Completos', tipo: 'text', placeholder: 'Carlos Alberto Andrade', ayuda: 'Tus nombres.' },
       { id: 'porcentaje', label: 'Porcentaje registrado en Carnet (%)', tipo: 'number', placeholder: '50', ayuda: 'Porcentaje según documento oficial.' },
       { id: 'numeroCarnet', label: 'Código de Carnet MSP / CONADIS', tipo: 'text', placeholder: 'MSP-09-441289', ayuda: 'Código que aparece en tu carnet.' }
+    ]
+  },
+  {
+    id: 'tramite-record',
+    codigo: 'TC-RCRD-05',
+    titulo: 'Récord Académico (Historial de Calificaciones)',
+    categoria: 'Académico',
+    institucion: 'Secretaría Académica Universitaria',
+    descripcionCorta: 'Documento oficial que muestra todas las materias cursadas y calificaciones obtenidas desde el inicio de la carrera.',
+    descripcionSencilla: 'Una hoja con todas tus notas de todas las materias que has tomado en la universidad.',
+    icono: 'FileText',
+    pictograma: '📋',
+    colorTema: 'teal',
+    tiempoEstimado: '3 minutos',
+    requisitos: [
+      'Cédula de identidad vigente.',
+      'Estar registrado como estudiante activo o egresado.'
+    ],
+    audioGuia: 'Este trámite te permite obtener tu Récord Académico oficial con todas las materias y calificaciones. Es útil para postular a becas, empleos o continuar estudios de posgrado.',
+    camposRequeridos: [
+      { id: 'cedula', label: 'Cédula de Identidad', tipo: 'text', placeholder: '1723456789', ayuda: '10 dígitos sin guiones.' },
+      { id: 'nombres', label: 'Nombres y Apellidos Completos', tipo: 'text', placeholder: 'Sofía Valentina Mendoza Carrera', ayuda: 'Tal como consta en tu cédula.' },
+      { id: 'carrera', label: 'Carrera Universitaria', tipo: 'text', placeholder: 'Derecho / Ingeniería en Sistemas', ayuda: 'Tu carrera de grado actual.' },
+      { id: 'semestre', label: 'Hasta qué Semestre o Nivel', tipo: 'select', opciones: ['1er Semestre', '2do Semestre', '3er Semestre', '4to Semestre', '5to Semestre', '6to Semestre', '7mo Semestre', '8vo Semestre', 'Egresado'], ayuda: 'Nivel hasta el que se incluirán las materias.' },
+      { id: 'motivo', label: 'Motivo de la solicitud', tipo: 'select', opciones: ['Postulación a Beca o Posgrado', 'Trámite de Empleo o Pasantía', 'Presentación a Concurso', 'Uso Personal'], ayuda: 'Para qué necesitas el récord.' }
+    ]
+  },
+  {
+    id: 'tramite-egresado',
+    codigo: 'TC-EGRS-06',
+    titulo: 'Constancia de Egresado',
+    categoria: 'Académico',
+    institucion: 'Dirección de Secretaría General',
+    descripcionCorta: 'Certificado oficial que acredita que has concluido todas las materias del plan de estudios y estás en proceso de titulación.',
+    descripcionSencilla: 'Un papel que confirma que ya terminaste todas tus materias y estás esperando obtener tu título.',
+    icono: 'GraduationCap',
+    pictograma: '🎓',
+    colorTema: 'emerald',
+    tiempoEstimado: '4 minutos',
+    requisitos: [
+      'Haber aprobado todas las materias del plan de estudios.',
+      'No tener materias reprobadas ni pendientes.',
+      'Cédula de identidad vigente.'
+    ],
+    audioGuia: 'Trámite para obtener tu Constancia de Egresado. Este documento certifica que terminaste todas las materias y sirve para aplicar a empleos, trámites de visas o iniciar el proceso de titulación.',
+    camposRequeridos: [
+      { id: 'cedula', label: 'Cédula de Identidad', tipo: 'text', placeholder: '1723456789', ayuda: '10 dígitos sin guiones.' },
+      { id: 'nombres', label: 'Nombres y Apellidos Completos', tipo: 'text', placeholder: 'Sofía Valentina Mendoza Carrera', ayuda: 'Tal como consta en tu cédula.' },
+      { id: 'carrera', label: 'Carrera en la que Egresaste', tipo: 'text', placeholder: 'Derecho', ayuda: 'Nombre completo de tu carrera.' },
+      { id: 'semestre', label: 'Fecha aproximada de egreso', tipo: 'select', opciones: ['Período octubre 2026 - marzo 2027', 'Período abril - septiembre 2026', 'Período octubre 2025 - marzo 2026', 'Período anterior'], ayuda: 'Semestre en que terminaste las materias.' },
+      { id: 'motivo', label: 'Finalidad del documento', tipo: 'select', opciones: ['Inicio de proceso de titulación', 'Postulación laboral', 'Trámite de visa o pasaporte', 'Uso personal'], ayuda: 'Para qué usarás la constancia.' }
     ]
   },
   {
@@ -114,11 +168,12 @@ export const TRAMITES_CATALOGO = [
     descripcionCorta: 'Emisión de carnet universitario con relieve Braille, chip de proximidad NFC y código QR para ingreso preferencial a campus.',
     descripcionSencilla: 'Credencial de estudiante especial con puntitos Braille y chip para entrar a la universidad sin filas.',
     icono: 'CreditCard',
+    pictograma: '🎫',
     colorTema: 'indigo',
     tiempoEstimado: '3 minutos',
     requisitos: [
       'Cédula de identidad.',
-      'Fotografía digital o captura asistida de rostro.'
+      'Una fotografía digital de tu rostro.'
     ],
     audioGuia: 'Trámite de emisión de Carnet Universitario Accesible con relieve Braille y chip de paso rápido. Solo confirma tus datos y el campus donde estudias.',
     camposRequeridos: [

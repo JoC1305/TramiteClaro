@@ -141,10 +141,24 @@ export function DisabilityForm({ onNextStep, onGoToStep }) {
   const handleSubmit = (e) => {
     e.preventDefault();
     if (validateForm()) {
-      updateActiveUserData({
+      const patch = {
         ...formData,
         porcentajeDiscapacidad: formData.porcentajeDiscapacidad === '' ? '' : Number(formData.porcentajeDiscapacidad)
-      });
+      };
+      updateActiveUserData(patch);
+
+      // Sincronizar a11yPreferences con los datos de discapacidad registrados
+      const nextPrefs = {
+        textSize: formData.tiposDiscapacidad?.includes('visual') ? 'large' : activeUser.a11yPreferences?.textSize || 'normal',
+        theme: activeUser.a11yPreferences?.theme || 'standard',
+        spacing: formData.tiposDiscapacidad?.includes('cognitiva') ? true : activeUser.a11yPreferences?.spacing || false,
+        plainLanguage: true,
+        focusHighlight: formData.tiposDiscapacidad?.includes('motora') ? true : activeUser.a11yPreferences?.focusHighlight || false,
+        soundAlerts: activeUser.a11yPreferences?.soundAlerts !== undefined ? activeUser.a11yPreferences.soundAlerts : true,
+        muteAssistantVoice: activeUser.a11yPreferences?.muteAssistantVoice || false
+      };
+      updateActiveUserData({ a11yPreferences: nextPrefs });
+
       setSuccessToast(true);
       setTimeout(() => setSuccessToast(false), 3000);
       onNextStep();

@@ -21,7 +21,7 @@ import { useAccessibility } from '../context/AccessibilityContext';
 import { DISABILITY_TYPES, REASONABLE_ACCOMMODATIONS, FORMAT_OPTIONS } from '../data/mockUsers';
 
 export function ProfileSummary({ onEditStep, onOpenDemoTramite }) {
-  const { activeUser, updateActiveUserData } = useUser();
+  const { activeUser, updateActiveUserA11y } = useUser();
   const { applyPreferences, speakText, isSpeaking, stopSpeech } = useAccessibility();
   const [appliedFeedback, setAppliedFeedback] = useState(false);
 
@@ -37,7 +37,7 @@ export function ProfileSummary({ onEditStep, onOpenDemoTramite }) {
       focusHighlight: true
     };
 
-    updateActiveUserData({ a11yPreferences: prefs });
+    updateActiveUserA11y(prefs);
     applyPreferences(prefs);
     setAppliedFeedback(true);
     setTimeout(() => setAppliedFeedback(false), 4000);

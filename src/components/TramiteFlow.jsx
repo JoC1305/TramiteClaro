@@ -1,454 +1,596 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { 
-  ArrowLeft, 
-  ArrowRight, 
-  Upload, 
-  Camera,
-  FileText, 
-  CheckCircle2, 
-  AlertCircle, 
-  Bot, 
-  Mic, 
-  MicOff, 
-  Download, 
-  Printer, 
-  HelpCircle, 
-  Volume2, 
-  VolumeX, 
-  Clock, 
-  ShieldCheck, 
-  Eye, 
-  Sparkles,
-  FileBadge,
-  Check,
-  RefreshCw,
-  Trash2
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import {
+  ArrowLeft, ArrowRight, Upload, FileText, CheckCircle2, AlertCircle,
+  Bot, Mic, MicOff, Download, Volume2, VolumeX, Clock, ShieldCheck,
+  Trash2, Keyboard, Check, AlertTriangle, Image, BookOpen, X
 } from 'lucide-react';
 import { useAccessibility } from '../context/AccessibilityContext';
 import { useUser } from '../context/UserContext';
 import { ErrorSummaryBanner } from './ErrorSummaryBanner';
+import { downloadAccessibleCertificatePdf, extractDataFromFile } from '../utils/accessiblePdf';
+import { GLOSARIO_BUROCRATICO } from '../data/tramitesData';
 
+// ─── Barra de progreso visual del trámite ─────────────────────────────────────
+const FASES = [
+  { n: 1, label: 'Requisitos', icon: BookOpen },
+  { n: 2, label: 'Documento',  icon: Upload },
+  { n: 3, label: 'Formulario', icon: FileText },
+  { n: 4, label: 'Revisión',   icon: CheckCircle2 },
+  { n: 5, label: 'Resultado',  icon: Check },
+];
+
+function ProgressBar({ fase }) {
+  return (
+    <nav aria-label="Progreso del trámite" className="bg-white rounded-2xl border-2 border-slate-200 px-4 py-3">
+      <ol className="flex items-center justify-between gap-1">
+        {FASES.map((f, i) => {
+          const done    = fase > f.n;
+          const active  = fase === f.n;
+          const Icon    = f.icon;
+          return (
+            <React.Fragment key={f.n}>
+              <li className="flex flex-col items-center gap-1 min-w-0">
+                <span
+                  className={`w-9 h-9 rounded-full flex items-center justify-center border-2 text-xs font-black transition-all ${
+                    done   ? 'bg-emerald-600 border-emerald-700 text-white' :
+                    active ? 'bg-blue-800 border-blue-900 text-white ring-4 ring-blue-200' :
+                             'bg-slate-100 border-slate-300 text-slate-500'
+                  }`}
+                  aria-current={active ? 'step' : undefined}
+                  aria-label={`Paso ${f.n}: ${f.label}${done ? ', completado' : active ? ', actual' : ', pendiente'}`}
+                >
+                  {done ? <CheckCircle2 className="w-4 h-4" /> : <Icon className="w-4 h-4" aria-hidden="true" />}
+                </span>
+                <span className={`hidden sm:block text-[10px] font-black truncate max-w-[64px] text-center ${
+                  active ? 'text-blue-900' : done ? 'text-emerald-700' : 'text-slate-500'
+                }`}>{f.label}</span>
+              </li>
+              {i < FASES.length - 1 && (
+                <li aria-hidden="true" className={`flex-1 h-1 rounded-full mx-1 ${done ? 'bg-emerald-400' : 'bg-slate-200'}`} />
+              )}
+            </React.Fragment>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}
+
+// ─── Diálogo de confirmación para salir con progreso guardado ─────────────────
+function ExitConfirmDialog({ onConfirm, onCancel }) {
+  const ref = useRef(null);
+  useEffect(() => { ref.current?.focus(); }, []);
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+      <div
+        ref={ref}
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="exit-dlg-title"
+        aria-describedby="exit-dlg-desc"
+        tabIndex={-1}
+        className="w-full max-w-md bg-white rounded-3xl border-2 border-amber-400 shadow-2xl p-6 space-y-5 focus:outline-none"
+      >
+        <div className="flex items-start gap-3">
+          <AlertTriangle className="w-8 h-8 text-amber-600 shrink-0" aria-hidden="true" />
+          <div>
+            <h2 id="exit-dlg-title" className="text-lg font-black text-slate-900">¿Salir del trámite?</h2>
+            <p id="exit-dlg-desc" className="text-sm text-slate-700 font-medium mt-1">
+              Tu progreso está guardado automáticamente en este navegador. Puedes retomarlo cuando quieras desde el catálogo.
+            </p>
+          </div>
+        </div>
+        <div className="flex gap-3">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="touch-target-min flex-1 px-4 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 border-2 border-slate-300 text-slate-800 font-black text-sm"
+          >
+            Seguir con el trámite
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            className="touch-target-min flex-1 px-4 py-3 rounded-xl bg-blue-800 hover:bg-blue-900 text-white font-black text-sm"
+          >
+            Sí, salir y guardar
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Componente principal ──────────────────────────────────────────────────────
 export function TramiteFlow({ tramite, onBackToCatalog }) {
-  const { speakText, isSpeaking, stopSpeech, settings } = useAccessibility();
-  const { activeUser } = useUser();
+  const {
+    speakText, isSpeaking, stopSpeech, settings,
+    playSoundAlert, announceToScreenReader
+  } = useAccessibility();
+  const { activeUser, saveCompletedTramite } = useUser();
 
-  // Pasos del flujo guiado:
-  // 1: Requisitos e Instrucciones Claras (RF-15)
-  // 2: Carga y Extracción Asistida de Documento (RF-05, RF-06, RF-24)
-  // 3: Formulario Guiado + Asistente Conversacional (RF-08, RF-09, RF-17, RF-18)
-  // 4: Resumen y Confirmación Explícita (RF-10, RF-11)
-  // 5: Comprobante y Descarga de Certificado PDF (RF-20, RF-27)
+  const isPictograma = activeUser.formatoInstrucciones === 'pictogramas';
+  const isAudioTTS   = activeUser.formatoInstrucciones === 'audio_tts';
+
+  // ── Estado de fases ──
   const [fase, setFase] = useState(1);
+  const [progressLoaded, setProgressLoaded] = useState(false);
+  const [progressRestored, setProgressRestored] = useState(false);
+  const [showExitDialog, setShowExitDialog] = useState(false);
+  const [confirmedSubmission, setConfirmedSubmission] = useState(false);
 
-  // Estado del documento cargado y extracción asistida (RF-05, RF-06)
+  // ── Fase 2: Documento ──
   const [fileUploaded, setFileUploaded] = useState(null);
+  const [savedAttachmentName, setSavedAttachmentName] = useState('');
+  const [fileError, setFileError] = useState('');
   const [isExtracting, setIsExtracting] = useState(false);
   const [extractionCompleted, setExtractionCompleted] = useState(false);
-  const [uploadError, setUploadError] = useState('');
-  const [blurSimulation, setBlurSimulation] = useState(false);
-  const [uploadedFiles, setUploadedFiles] = useState([]);
-  const hasExtractedDocument = uploadedFiles.some((file) => file.status === 'extraído');
-  const hasUnreadableFiles = uploadedFiles.some((file) => file.status === 'error');
-  const canContinueToForm = hasExtractedDocument && !hasUnreadableFiles;
-  const [isCameraOpen, setIsCameraOpen] = useState(false);
-  const [isCameraStarting, setIsCameraStarting] = useState(false);
-  const [cameraError, setCameraError] = useState('');
+  const [ocrRaw, setOcrRaw] = useState('');
 
-  // Datos del formulario
-  const [formData, setFormData] = useState({
-    cedula: activeUser.cedula || '',
-    nombres: activeUser.nombres || '',
-    carrera: activeUser.carrera || 'Derecho',
-    semestre: '5to Semestre',
-    motivo: 'Trámite de Beca o Descuento',
-    ingresoFamiliar: '450',
-    tipoAyuda: 'Subsidio Económico Mensual',
-    justificacion: 'Requiero apoyo para cubrir material accesible y transporte adaptado.',
-    campus: 'Campus Central',
-    tipoRelieve: 'Relieve Braille Grado 1'
-  });
+  // ── Fase 3: Formulario — pre-selección inteligente desde el perfil del usuario ──
+  const getInitialFormData = () => {
+    // Para cada campo del trámite, si el perfil ya tiene un valor que encaje
+    // en las opciones del select lo pre-selecciona; si es texto libre lo pre-llena.
+    const defaults = {
+      cedula:          activeUser.cedula  || '',
+      nombres:         activeUser.nombres || '',
+      carrera:         activeUser.carrera || '',
+      semestre:        '',
+      motivo:          '',
+      ingresoFamiliar: '',
+      tipoAyuda:       '',
+      justificacion:   '',
+      campus:          '',
+      tipoRelieve:     '',
+    };
 
+    // Intentar pre-seleccionar "semestre" buscando coincidencia en las opciones del trámite
+    const semestresField = tramite.camposRequeridos?.find(c => c.id === 'semestre');
+    if (semestresField?.opciones && activeUser.carrera) {
+      // Extrae el semestre de la carrera del perfil si tiene formato "Carrera — Xmo Semestre"
+      const matchSemestre = activeUser.carrera.match(/(\d+[a-z]*\s*(?:semestre|semester|nivel|ciclo))/i);
+      if (matchSemestre) {
+        const found = semestresField.opciones.find(op =>
+          op.toLowerCase().includes(matchSemestre[1].toLowerCase().trim())
+        );
+        if (found) defaults.semestre = found;
+      }
+      // Si no encontró por carrera, toma la primera opción como valor por defecto
+      if (!defaults.semestre && semestresField.opciones.length > 0) {
+        defaults.semestre = semestresField.opciones[0];
+      }
+    }
+
+    // Pre-seleccionar "motivo" con la primera opción disponible
+    const motivoField = tramite.camposRequeridos?.find(c => c.id === 'motivo');
+    if (motivoField?.opciones?.length > 0) defaults.motivo = motivoField.opciones[0];
+
+    // Pre-seleccionar "tipoAyuda" con la primera opción si el usuario tiene discapacidad
+    const tipoAyudaField = tramite.camposRequeridos?.find(c => c.id === 'tipoAyuda');
+    if (tipoAyudaField?.opciones?.length > 0) defaults.tipoAyuda = tipoAyudaField.opciones[0];
+
+    // Pre-seleccionar "campus" con la primera opción
+    const campusField = tramite.camposRequeridos?.find(c => c.id === 'campus');
+    if (campusField?.opciones?.length > 0) defaults.campus = campusField.opciones[0];
+
+    // Pre-seleccionar "tipoRelieve" según el tipo de discapacidad del usuario
+    const tipoRelieveField = tramite.camposRequeridos?.find(c => c.id === 'tipoRelieve');
+    if (tipoRelieveField?.opciones?.length > 0) {
+      const tieneVisual = activeUser.tiposDiscapacidad?.includes('visual');
+      defaults.tipoRelieve = tieneVisual
+        ? (tipoRelieveField.opciones.find(op => op.toLowerCase().includes('braille')) || tipoRelieveField.opciones[0])
+        : tipoRelieveField.opciones[0];
+    }
+
+    // Pre-llenar justificación si el usuario tiene apoyos registrados
+    if (activeUser.apoyosRequeridos?.length > 0) {
+      defaults.justificacion = `Requiero apoyo para: ${activeUser.apoyosRequeridos.join(', ')}.`;
+    }
+
+    return defaults;
+  };
+
+  const [formData, setFormData] = useState(getInitialFormData);
   const [formErrors, setFormErrors] = useState({});
-  const [isAiAssistantOpen, setIsAiAssistantOpen] = useState(true);
-  const [aiQuestionIndex, setAiQuestionIndex] = useState(0);
-  const [userSpeechInput, setUserSpeechInput] = useState('');
-  const [isListening, setIsListening] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [comprobanteCodigo, setComprobanteCodigo] = useState('');
 
-  const fileInputRef = useRef(null);
-  const cameraInputRef = useRef(null);
-  const cameraVideoRef = useRef(null);
-  const cameraStreamRef = useRef(null);
+  // ── Fase 3: Asistente IA / Dictado ──
+  const [aiQuestionIndex, setAiQuestionIndex]       = useState(0);
+  const [pendingAiAnswer, setPendingAiAnswer]       = useState('');
+  const [isReviewingAiAnswer, setIsReviewingAiAnswer] = useState(false);
+  const [isAiAssistantComplete, setIsAiAssistantComplete] = useState(false);
+  const [userSpeechInput, setUserSpeechInput]       = useState('');
+  const [isListening, setIsListening]               = useState(false);
+  const [dictationStatus, setDictationStatus]       = useState('');
+  const recognitionRef = useRef(null);
+
+  // ── Fase 5 ──
+  const [isSubmitting, setIsSubmitting]       = useState(false);
+  const [comprobanteCodigo, setComprobanteCodigo] = useState('');
+  const [pdfDownloadedName, setPdfDownloadedName] = useState('');
+
+  const fileInputRef        = useRef(null);
+  const uploadButtonRef     = useRef(null);
+  const downloadPdfButtonRef = useRef(null);
   const fieldRefs = {
-    cedula: useRef(null),
+    cedula:  useRef(null),
     nombres: useRef(null),
     carrera: useRef(null),
-    semestre: useRef(null),
-    motivo: useRef(null),
-    justificacion: useRef(null)
+    semestre:useRef(null),
+    motivo:  useRef(null),
   };
 
-  // Preguntas que formula el Asistente de IA (RF-17, RF-18)
   const AI_QUESTIONS = [
-    { field: 'cedula', question: '¿Cuál es tu número de cédula de 10 dígitos?' },
-    { field: 'nombres', question: '¿Cuáles son tus nombres y apellidos completos?' },
-    { field: 'carrera', question: '¿Qué carrera universitaria estás cursando actualmente?' },
-    { field: 'motivo', question: '¿Para qué trámite o necesidad requieres este certificado?' }
+    { field: 'cedula',   question: '¿Cuál es tu número de cédula de 10 dígitos?',              sample: activeUser.cedula  || '1723456789' },
+    { field: 'nombres',  question: '¿Cuáles son tus nombres y apellidos completos?',           sample: activeUser.nombres || 'Sofía Mendoza' },
+    { field: 'carrera',  question: '¿Qué carrera universitaria estás cursando actualmente?',   sample: activeUser.carrera || 'Derecho' },
+    { field: 'motivo',   question: '¿Para qué necesitas este documento?',                      sample: 'Trámite de Beca o Descuento' },
   ];
+  const currentAiQuestion = AI_QUESTIONS[Math.min(aiQuestionIndex, AI_QUESTIONS.length - 1)];
+  const progressKey = `tramiteclaro-progress-${activeUser.cedula || activeUser.id || 'demo'}-${tramite.codigo}`;
 
-  useEffect(() => () => {
-    cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
-  }, []);
-
+  // ── Auto-reproducir audio-guía al entrar a fase 1 si el perfil es audio_tts ──
   useEffect(() => {
-    if (isCameraOpen && cameraStreamRef.current && cameraVideoRef.current) {
-      cameraVideoRef.current.srcObject = cameraStreamRef.current;
+    if (fase === 1 && isAudioTTS && tramite.audioGuia) {
+      speakText(tramite.audioGuia);
     }
-  }, [isCameraOpen, isCameraStarting]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fase, isAudioTTS]);
 
-  const stopCamera = () => {
-    cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
-    cameraStreamRef.current = null;
-    setIsCameraOpen(false);
-    setIsCameraStarting(false);
-  };
-
-  const openCamera = async () => {
-    setCameraError('');
-    setIsCameraOpen(true);
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setIsCameraOpen(false);
-      cameraInputRef.current?.click();
-      setCameraError('Este navegador no ofrece cámara en vivo. Si estás en un teléfono compatible, puedes tomar la foto desde el selector; en PC prueba Chrome o Edge en localhost o HTTPS.');
-      return;
-    }
-    setIsCameraStarting(true);
+  // ── Restaurar progreso ──
+  useEffect(() => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
-      cameraStreamRef.current = stream;
-      if (cameraVideoRef.current) cameraVideoRef.current.srcObject = stream;
-      setIsCameraStarting(false);
-    } catch (error) {
-      setIsCameraStarting(false);
-      setIsCameraOpen(false);
-      const message = error.name === 'NotAllowedError'
-        ? 'No se autorizó el acceso a la cámara. Permite la cámara para este sitio en el navegador y vuelve a intentarlo.'
-        : error.name === 'NotFoundError'
-          ? 'No encontramos una cámara conectada a este dispositivo.'
-          : 'No pudimos iniciar la cámara. Comprueba que esté conectada y que otra aplicación no la esté usando.';
-      setCameraError(message);
-    }
-  };
+      const raw = localStorage.getItem(progressKey);
+      if (!raw) return;
+      const p = JSON.parse(raw);
+      if (p.completed) { localStorage.removeItem(progressKey); return; }
+      setProgressRestored(true);
+      if (p.formData)                                      setFormData(c => ({ ...c, ...p.formData }));
+      if (Number.isInteger(p.fase) && p.fase >= 1 && p.fase <= 4) setFase(p.fase);
+      if (Number.isInteger(p.aiQuestionIndex))             setAiQuestionIndex(Math.min(p.aiQuestionIndex, AI_QUESTIONS.length - 1));
+      if (typeof p.attachmentName === 'string')            setSavedAttachmentName(p.attachmentName);
+      if (typeof p.pendingAiAnswer === 'string')           setPendingAiAnswer(p.pendingAiAnswer);
+      if (typeof p.isReviewingAiAnswer === 'boolean')      setIsReviewingAiAnswer(p.isReviewingAiAnswer);
+      if (typeof p.isAiAssistantComplete === 'boolean')    setIsAiAssistantComplete(p.isAiAssistantComplete);
+      if (typeof p.userSpeechInput === 'string')           setUserSpeechInput(p.userSpeechInput);
+    } catch { /* continúa sin borrador */ }
+    finally { setProgressLoaded(true); }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [progressKey]);
 
-  const captureCameraPhoto = () => {
-    const video = cameraVideoRef.current;
-    if (!video?.videoWidth || !video?.videoHeight) {
-      setCameraError('La cámara todavía se está iniciando. Espera un momento e inténtalo otra vez.');
-      return;
-    }
-    const canvas = document.createElement('canvas');
-    const scale = Math.min(1, 1920 / Math.max(video.videoWidth, video.videoHeight));
-    canvas.width = Math.round(video.videoWidth * scale);
-    canvas.height = Math.round(video.videoHeight * scale);
-    const context = canvas.getContext('2d');
-    if (!context) {
-      setCameraError('No pudimos procesar la imagen capturada. Inténtalo de nuevo.');
-      return;
-    }
-    context.drawImage(video, 0, 0, canvas.width, canvas.height);
-    canvas.toBlob((blob) => {
-      if (!blob) {
-        setCameraError('No pudimos crear la foto. Comprueba la cámara e inténtalo de nuevo.');
-        return;
-      }
-      const photo = new File([blob], `foto-documento-${Date.now()}.jpg`, { type: 'image/jpeg' });
-      processUploadedFile(photo);
-      stopCamera();
-    }, 'image/jpeg', 0.9);
-  };
-
-  // Simular extracción asistida inteligente de datos del documento (RF-06)
-  const processUploadedFile = (file, resetInput = () => {}) => {
-    if (!file) return;
-    const uploadId = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-    const addToUploadedFiles = (status, error = '') => setUploadedFiles((previous) => [
-      ...previous,
-      { id: uploadId, name: file.name, size: file.size, status, error }
-    ]);
-    const updateUploadedFile = (status, error = '') => setUploadedFiles((previous) => previous.map((item) => (
-      item.id === uploadId ? { ...item, status, error } : item
-    )));
-    addToUploadedFiles('validando');
-    setUploadError('');
-    setExtractionCompleted(hasExtractedDocument);
-    const allowedTypes = ['application/pdf', 'image/jpeg', 'image/png'];
-    const extension = file.name.split('.').pop()?.toLowerCase();
-    const allowedExtension = ['pdf', 'jpg', 'jpeg', 'png'].includes(extension);
-    if ((!allowedTypes.includes(file.type) && !(file.type === '' && allowedExtension)) || !allowedExtension || file.size === 0 || file.size > 5 * 1024 * 1024) {
-      setIsExtracting(false);
-      const message = ((!allowedTypes.includes(file.type) && !(file.type === '' && allowedExtension)) || !allowedExtension)
-        ? 'Este formato no se puede leer. Selecciona un archivo PDF, JPG o PNG.'
-        : file.size === 0
-          ? 'El archivo está vacío. Selecciona otro documento o toma una nueva foto.'
-          : 'El archivo supera 5 MB. Reduce su tamaño o toma una foto más ligera.';
-      updateUploadedFile('error', message);
-      setUploadError(message);
-      resetInput();
-      return;
-    }
-    if ((blurSimulation && file.type.startsWith('image/')) || /borros|ilegible|blur/i.test(file.name)) {
-      const message = 'La imagen está borrosa o el texto no se distingue; el OCR no puede leerla. Limpia la cámara, mejora la iluminación y toma otra foto enfocada.';
-      updateUploadedFile('error', message);
-      setUploadError(message);
-      setBlurSimulation(false);
-      resetInput();
-      return;
-    }
-
-    updateUploadedFile('procesando');
-    setIsExtracting(true);
-
-    setTimeout(() => {
-      setIsExtracting(false);
-      setExtractionCompleted(true);
-      setFileUploaded({ id: uploadId, name: file.name, size: file.size });
-      updateUploadedFile('extraído');
-      // Extracción simulada asociada al documento seleccionado; los datos siguen siendo editables.
-      setFormData(prev => ({
-        ...prev,
-        cedula: prev.cedula || (activeUser.cedula || '1723456789'),
-        nombres: prev.nombres || (activeUser.nombres || file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '))
+  // ── Guardar progreso en localStorage ──
+  useEffect(() => {
+    if (!progressLoaded) return;
+    try {
+      if (fase === 5) { localStorage.setItem(progressKey, JSON.stringify({ completed: true })); return; }
+      localStorage.setItem(progressKey, JSON.stringify({
+        fase, formData, aiQuestionIndex,
+        attachmentName: fileUploaded?.name || savedAttachmentName,
+        pendingAiAnswer, isReviewingAiAnswer, userSpeechInput, isAiAssistantComplete,
       }));
-      speakText('Documento verificado con éxito. Los datos de tu cédula han sido extraídos y precargados en el formulario.');
-    }, 1200);
+    } catch { /* localStorage lleno */ }
+  }, [progressLoaded, progressKey, fase, formData, aiQuestionIndex,
+      fileUploaded, savedAttachmentName, pendingAiAnswer,
+      isReviewingAiAnswer, userSpeechInput, isAiAssistantComplete]);
+
+  // ── Foco al botón PDF al entrar a fase 5 ──
+  useEffect(() => {
+    if (fase === 5) setTimeout(() => downloadPdfButtonRef.current?.focus(), 120);
+  }, [fase]);
+
+  // ── Limpiar reconocimiento de voz al desmontar ──
+  useEffect(() => () => { try { recognitionRef.current?.stop?.(); } catch (_) {} }, []);
+
+  // ── Manejar "Volver al catálogo" con confirmación si hay progreso ──
+  const handleRequestBack = () => {
+    if (fase > 1 && fase < 5) { setShowExitDialog(true); }
+    else { onBackToCatalog(); }
   };
 
-  const handleFileUpload = (e) => processUploadedFile(e.target.files?.[0], () => { e.target.value = ''; });
+  // ── OCR: procesar archivo adjunto ──────────────────────────────────────────
+  const processSelectedFile = useCallback(async (file) => {
+    setFileError('');
+    const allowedTypes = ['application/pdf', 'image/png', 'image/jpeg', 'text/plain'];
+    const maxBytes = 5 * 1024 * 1024;
 
-  const removeUploadedFile = (uploadId) => {
-    const removedFile = uploadedFiles.find((file) => file.id === uploadId);
-    const isCurrentExtractedFile = fileUploaded?.id === uploadId;
-    const remainingFiles = uploadedFiles.filter((file) => file.id !== uploadId);
-    setUploadedFiles(remainingFiles);
-    if (removedFile?.status === 'error' && uploadError === removedFile.error) {
-      setUploadError(remainingFiles.filter((file) => file.status === 'error').pop()?.error || '');
+    if (file.type && !allowedTypes.includes(file.type)) {
+      const msg = 'Formato no compatible. Selecciona un archivo PDF, JPG, PNG o TXT.';
+      setFileError(msg); playSoundAlert('error');
+      announceToScreenReader(`Error al adjuntar archivo: ${msg}`, 'assertive');
+      return;
     }
-    if (isCurrentExtractedFile) {
-      const anotherExtractedFile = remainingFiles.find((file) => file.status === 'extraído');
-      setFileUploaded(anotherExtractedFile ? { id: anotherExtractedFile.id, name: anotherExtractedFile.name, size: anotherExtractedFile.size } : null);
-      setExtractionCompleted(Boolean(anotherExtractedFile));
-      if (!anotherExtractedFile) setUploadError('Eliminaste el único documento procesado. Adjunta otro y espera a que se extraigan los datos para continuar.');
+    if (file.size && file.size > maxBytes) {
+      const msg = 'El archivo supera el tamaño máximo de 5 megabytes.';
+      setFileError(msg); playSoundAlert('error');
+      announceToScreenReader(`Error: ${msg}`, 'assertive');
+      return;
     }
+
+    const sizeKB = file.size ? Math.max(1, Math.round(file.size / 1024)) : 128;
+    setFileUploaded({ name: file.name, sizeKB, type: file.type || 'application/pdf' });
+    setSavedAttachmentName(file.name);
+    setIsExtracting(true);
+    setExtractionCompleted(false);
+
+    announceToScreenReader(
+      `Archivo adjuntado: ${file.name}, ${sizeKB} kilobytes. Extrayendo datos del documento...`, 'polite'
+    );
+
+    // Lectura real del archivo (texto) o simulación para PDF/imagen
+    const extracted = await extractDataFromFile(file, activeUser);
+    setOcrRaw(extracted.raw);
+
+    // Precarga los campos con lo que se extrajo
+    setFormData(prev => ({
+      ...prev,
+      cedula:   extracted.cedula   || prev.cedula,
+      nombres:  extracted.nombres  || prev.nombres,
+      carrera:  extracted.carrera  || prev.carrera,
+      semestre: extracted.semestre || prev.semestre,
+    }));
+
+    setIsExtracting(false);
+    setExtractionCompleted(true);
+    playSoundAlert('success');
+
+    const fieldsFound = [extracted.cedula && 'cédula', extracted.nombres && 'nombres', extracted.carrera && 'carrera']
+      .filter(Boolean).join(', ');
+    const msg = fieldsFound
+      ? `Documento leído. Se precargaron los campos: ${fieldsFound}. Revisa que los datos sean correctos antes de continuar.`
+      : `Documento adjuntado. Los datos de tu perfil fueron precargados en el formulario. Revísalos antes de continuar.`;
+
+    announceToScreenReader(msg, 'polite');
+    speakText(msg);
+  }, [activeUser, playSoundAlert, announceToScreenReader, speakText]);
+
+  const handleFileUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (file) processSelectedFile(file);
   };
 
-  // Asistente conversacional de IA: responder y confirmar (RF-17, RF-18)
-  const handleAiConfirmAnswer = (field, answer) => {
-    setFormData(prev => ({ ...prev, [field]: answer }));
-    if (aiQuestionIndex < AI_QUESTIONS.length - 1) {
-      setAiQuestionIndex(aiQuestionIndex + 1);
-    }
+  const handleRemoveFile = () => {
+    const name = fileUploaded?.name;
+    setFileUploaded(null); setExtractionCompleted(false); setFileError(''); setOcrRaw('');
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    announceToScreenReader(`Archivo ${name || ''} eliminado.`, 'polite');
+    uploadButtonRef.current?.focus();
   };
 
-  // Validación de formulario (RF-09, RF-26)
-  const validateForm = () => {
-    const errs = {};
-    if (!formData.cedula || !/^\d{10}$/.test(formData.cedula.trim())) {
-      errs.cedula = {
-        fieldLabel: 'Cédula de Identidad',
-        message: 'Debe contener exactamente 10 dígitos numéricos.',
-        howToFix: 'Escribe tu cédula ecuatoriana sin guiones.'
-      };
+  // ── Dictado por voz ────────────────────────────────────────────────────────
+  const handleToggleVoiceDictation = () => {
+    if (isListening) {
+      try { recognitionRef.current?.stop?.(); } catch (_) {}
+      setIsListening(false); setDictationStatus('Dictado detenido.');
+      announceToScreenReader('Dictado detenido.', 'polite');
+      return;
     }
-    const fullName = (formData.nombres || '').trim();
-    if (fullName.length < 3 || !/^[\p{L} ]+$/u.test(fullName)) {
-      errs.nombres = {
-        fieldLabel: 'Nombres Completos',
-        message: !fullName ? 'El campo de nombres es obligatorio.' : 'Usa solo letras y espacios en los nombres.',
-        howToFix: 'Ingresa tus nombres y apellidos tal como constan en tu cédula, sin números ni símbolos.'
-      };
+    stopSpeech();
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const q = AI_QUESTIONS[aiQuestionIndex];
+    if (SpeechRecognition) {
+      try {
+        const rec = new SpeechRecognition();
+        rec.lang = 'es-EC'; rec.interimResults = false; rec.maxAlternatives = 1;
+        recognitionRef.current = rec;
+        setIsListening(true); setDictationStatus('Escuchando... habla ahora.');
+        announceToScreenReader('Micrófono activo.', 'polite');
+        rec.onresult = (e) => {
+          const t = e.results?.[0]?.[0]?.transcript?.trim() || '';
+          if (t) { setUserSpeechInput(t); setDictationStatus(`Reconocido: "${t}"`); announceToScreenReader(`Texto dictado: ${t}. Pulsa Confirmar para insertar.`, 'polite'); }
+          setIsListening(false);
+        };
+        rec.onerror = () => {
+          setUserSpeechInput(q.sample); setDictationStatus(`Demo: "${q.sample}"`);
+          announceToScreenReader(`Respuesta demo: ${q.sample}.`, 'polite'); setIsListening(false);
+        };
+        rec.onend = () => setIsListening(false);
+        rec.start(); return;
+      } catch (_) { /* cae al demo */ }
     }
-    if (!formData.semestre) errs.semestre = {
-      fieldLabel: 'Nivel o Semestre Cursado',
-      message: 'Selecciona tu nivel o semestre.',
-      howToFix: 'Elige el semestre que cursas actualmente.'
-    };
-    if (!formData.motivo) errs.motivo = {
-      fieldLabel: 'Motivo o Finalidad del Trámite',
-      message: 'Selecciona el motivo de la solicitud.',
-      howToFix: 'Elige una de las opciones disponibles.'
-    };
-    setFormErrors(errs);
-    if (Object.keys(errs).length) requestAnimationFrame(() => fieldRefs[Object.keys(errs)[0]]?.current?.focus());
-    return Object.keys(errs).length === 0;
-  };
-
-  const updateField = (field, value) => {
-    setFormData(prev => ({ ...prev, [field]: value }));
-    const next = { ...formErrors };
-    if (field === 'cedula') {
-      if (!/^\d{10}$/.test(value.trim())) next.cedula = { fieldLabel: 'Cédula de Identidad', message: value ? 'Debe contener exactamente 10 dígitos numéricos.' : 'Este dato es obligatorio.', howToFix: 'Escribe tu cédula ecuatoriana sin guiones.' };
-      else delete next.cedula;
-    }
-    if (field === 'nombres') {
-      if (value.trim().length < 3 || !/^[\p{L} ]+$/u.test(value.trim())) next.nombres = { fieldLabel: 'Nombres Completos', message: value.trim().length < 3 ? 'Escribe al menos 3 caracteres.' : 'Usa solo letras y espacios, sin números ni símbolos.', howToFix: 'Ingresa tus nombres y apellidos tal como constan en tu cédula.' };
-      else delete next.nombres;
-    }
-    if (field === 'semestre') {
-      if (!value) next.semestre = { fieldLabel: 'Nivel o Semestre Cursado', message: 'Selecciona tu nivel o semestre.', howToFix: 'Elige el semestre que cursas actualmente.' };
-      else delete next.semestre;
-    }
-    if (field === 'motivo') {
-      if (!value) next.motivo = { fieldLabel: 'Motivo o Finalidad del Trámite', message: 'Selecciona el motivo de la solicitud.', howToFix: 'Elige una de las opciones disponibles.' };
-      else delete next.motivo;
-    }
-    setFormErrors(next);
-  };
-
-  const handleNextStepFromForm = () => {
-    if (validateForm()) {
-      setFase(4); // Pasar a resumen
-    }
-  };
-
-  const handleFocusField = (fieldName) => {
-    fieldRefs[fieldName]?.current?.focus();
-  };
-
-  const handleFinalSubmit = () => {
-    setIsSubmitting(true);
+    setIsListening(true); setDictationStatus('Escuchando...');
     setTimeout(() => {
-      setIsSubmitting(false);
-      const codigo = `TC-${Math.floor(100000 + Math.random() * 900000)}`;
-      setComprobanteCodigo(codigo);
-      setFase(5); // Pantalla de éxito y descarga
-      speakText(`¡Trámite completado con éxito! Tu código oficial de trámite es ${codigo}. El certificado accesible ya está listo para descargar.`);
+      setUserSpeechInput(q.sample); setIsListening(false);
+      setDictationStatus(`Demo: "${q.sample}"`);
+      announceToScreenReader(`Demo: ${q.sample}. Pulsa Confirmar.`, 'polite');
     }, 1000);
   };
 
-  // Generación simulada de descarga de PDF accesible (RF-27)
-  const handleDownloadPdf = () => {
-    const content = `
-============================================================
-REPÚBLICA DEL ECUADOR — TRÁMITECLARO OFICIAL
-${tramite.institucion.toUpperCase()}
-============================================================
-DOCUMENTO OFICIAL: ${tramite.titulo.toUpperCase()}
-CÓDIGO DE VERIFICACIÓN: ${comprobanteCodigo}
-FECHA DE EMISIÓN: ${new Date().toLocaleDateString('es-EC')}
-
-DATOS DEL BENEFICIARIO / ESTUDIANTE:
-- Nombres y Apellidos: ${formData.nombres}
-- Cédula de Identidad: ${formData.cedula}
-- Institución: ${activeUser.universidad}
-- Carrera: ${formData.carrera}
-- Semestre: ${formData.semestre}
-- Motivo: ${formData.motivo}
-
-ESTADO DE ACCESIBILIDAD:
-- Estructura etiquetada conforme a WCAG 2.2 Nivel AAA.
-- Ajustes razonables aplicados: ${activeUser.apoyosRequeridos?.join(', ') || 'Estándar institucional'}.
-- Válido ante dependencias universitarias y ministeriales.
-============================================================
-`;
-    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${tramite.codigo}_${comprobanteCodigo}_Accesible.txt`;
-    link.click();
-    URL.revokeObjectURL(url);
+  // ── Actualizar campo del formulario ───────────────────────────────────────
+  const updateField = (field, value) => {
+    setFormData(prev => ({ ...prev, [field]: value }));
+    // Limpiar error en tiempo real si el campo ya es válido
+    setFormErrors(prev => {
+      const next = { ...prev };
+      if (field === 'cedula' && /^\d{10}$/.test(value.trim())) delete next.cedula;
+      if (field === 'nombres' && value.trim().length >= 3)      delete next.nombres;
+      if (field === 'carrera' && value.trim().length >= 3)      delete next.carrera;
+      return next;
+    });
   };
 
+  const handleAiConfirmAnswer = (field, answer) => {
+    updateField(field, answer);
+    setPendingAiAnswer(''); setIsReviewingAiAnswer(false);
+    announceToScreenReader(`"${answer}" insertado en el campo ${field}.`, 'polite');
+    if (aiQuestionIndex < AI_QUESTIONS.length - 1) setAiQuestionIndex(aiQuestionIndex + 1);
+    else setIsAiAssistantComplete(true);
+  };
+
+  // ── Validación (RF-19, RF-25) ──────────────────────────────────────────────
+  const validateForm = () => {
+    const errs = {};
+    if (!formData.cedula || !/^\d{10}$/.test(formData.cedula.trim()))
+      errs.cedula = { fieldLabel: 'Cédula de Identidad', pictogram: '🪪', message: 'La cédula debe tener exactamente 10 números.', howToFix: 'Escribe los 10 dígitos sin espacios ni guiones.' };
+    if (!formData.nombres || formData.nombres.trim().length < 3)
+      errs.nombres = { fieldLabel: 'Nombres y Apellidos', pictogram: '👤', message: 'Escribe tus nombres y apellidos.', howToFix: 'Al menos 3 letras, tal como en tu cédula.' };
+    if (!formData.carrera || formData.carrera.trim().length < 3)
+      errs.carrera = { fieldLabel: 'Carrera Universitaria', pictogram: '🎓', message: 'Indica tu carrera.', howToFix: 'Escribe el nombre de tu carrera.' };
+
+    setFormErrors(errs);
+    const keys = Object.keys(errs);
+    if (keys.length > 0) {
+      playSoundAlert('error');
+      setTimeout(() => { const t = fieldRefs[keys[0]]?.current; if (t) { t.focus(); t.scrollIntoView({ behavior: 'smooth', block: 'center' }); } }, 60);
+      announceToScreenReader(`${keys.length} error${keys.length > 1 ? 'es' : ''}. Campo: ${errs[keys[0]].fieldLabel}: ${errs[keys[0]].message}`, 'assertive');
+      return false;
+    }
+    return true;
+  };
+
+  // ── Envío final y guardado en historial ───────────────────────────────────
+  const handleFinalSubmit = () => {
+    if (!confirmedSubmission || isSubmitting) return;
+    setIsSubmitting(true);
+    setTimeout(() => {
+      const codigo = `TC-${Math.floor(100000 + Math.random() * 900000)}`;
+      setComprobanteCodigo(codigo);
+      setPdfDownloadedName('');
+      setFase(5);
+
+      // Guardar en historial del usuario
+      saveCompletedTramite({
+        tramiteId:         tramite.id,
+        tramiteCodigo:     tramite.codigo,
+        tramiteTitulo:     tramite.titulo,
+        tramiteInstitucion:tramite.institucion,
+        tramitePictograma: tramite.pictograma,
+        comprobanteCodigo: codigo,
+        formData,
+      });
+
+      setIsSubmitting(false);
+      playSoundAlert('success');
+      announceToScreenReader(`Simulación completada. Código: ${codigo}. Puedes descargar el PDF de demostración.`, 'polite');
+      speakText(`Trámite simulado con éxito. Tu código es ${codigo}.`);
+    }, 800);
+  };
+
+  const handleDownloadPdf = () => {
+    const fileName = downloadAccessibleCertificatePdf({ tramite, comprobanteCodigo, formData, activeUser });
+    setPdfDownloadedName(fileName);
+    playSoundAlert('success');
+    announceToScreenReader(`PDF descargado: ${fileName}.`, 'polite');
+  };
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // RENDER
+  // ═══════════════════════════════════════════════════════════════════════════
   return (
-    <div className="space-y-6">
-      
-      {/* 1. Barra de Navegación del Trámite y Botón Volver */}
-      <div className="flex items-center justify-between gap-4">
+    <div className="space-y-5">
+      {/* Diálogo de confirmación de salida */}
+      {showExitDialog && (
+        <ExitConfirmDialog
+          onConfirm={() => { setShowExitDialog(false); onBackToCatalog(); }}
+          onCancel={() => setShowExitDialog(false)}
+        />
+      )}
+
+      {/* Barra de navegación superior */}
+      <div className="flex items-center justify-between gap-4 flex-wrap">
         <button
           type="button"
-          onClick={onBackToCatalog}
-          className="touch-target-min px-4 py-2 rounded-xl bg-white hover:bg-slate-100 border-2 border-slate-300 font-bold text-xs text-slate-800 flex items-center gap-2 shadow-xs transition-all"
+          onClick={handleRequestBack}
+          className="touch-target-min px-4 py-2 rounded-xl bg-white hover:bg-slate-100 border-2 border-slate-300 font-bold text-xs text-slate-800 flex items-center gap-2 shadow-sm transition-all"
         >
           <ArrowLeft className="w-4 h-4" aria-hidden="true" />
           <span>Volver al Catálogo</span>
         </button>
 
-        {/* Indicador de Avance Accesible (RF-12) */}
-        <div 
-          className="hidden sm:flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-50 border border-blue-200 text-xs font-black text-blue-900"
-          role="status"
-          aria-live="polite"
-        >
-          <Clock className="w-4 h-4 text-blue-700" />
-          <span>Fase {fase} de 5: {
-            fase === 1 ? 'Requisitos' :
-            fase === 2 ? 'Documentos' :
-            fase === 3 ? 'Formulario' :
-            fase === 4 ? 'Resumen' : 'Certificado Oficial'
-          }</span>
-        </div>
+        {/* Badge de modo de formato del usuario */}
+        {(isPictograma || isAudioTTS) && (
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black border-2 bg-amber-50 border-amber-300 text-amber-950">
+            {isPictograma ? <Image className="w-3.5 h-3.5" aria-hidden="true" /> : <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />}
+            Modo {isPictograma ? 'pictogramas' : 'audio activado'}
+          </span>
+        )}
       </div>
 
-      {/* 2. Encabezado del Trámite con Pictograma y Audio-Guía */}
-      <div className="bg-white p-6 rounded-3xl border-2 border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-blue-100 text-blue-900 border border-blue-200">
-              {tramite.codigo}
-            </span>
-            <span className="text-xs text-slate-700 font-semibold">
-              {tramite.institucion}
-            </span>
-          </div>
-          <h1 className="text-2xl font-black text-slate-900 tracking-tight">
-            {tramite.titulo}
-          </h1>
-        </div>
+      {/* Barra de progreso visual */}
+      <ProgressBar fase={fase} />
 
+      {/* Aviso de borrador restaurado */}
+      {progressRestored && (
+        <p role="status" aria-live="polite" className="rounded-xl border-2 border-emerald-300 bg-emerald-50 p-3 text-sm font-semibold text-emerald-950">
+          ✅ Borrador recuperado: retomaste el paso {fase} de 5. Tu avance se guarda automáticamente.
+        </p>
+      )}
+
+      {/* Encabezado del trámite */}
+      <div className="bg-white p-5 sm:p-6 rounded-3xl border-2 border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-2xl" aria-hidden="true">{tramite.pictograma}</span>
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-blue-100 text-blue-900 border border-blue-200">{tramite.codigo}</span>
+            <span className="text-xs text-slate-700 font-semibold">{tramite.institucion}</span>
+          </div>
+          <h1 className="text-xl sm:text-2xl font-black text-slate-900">{tramite.titulo}</h1>
+          {isPictograma && (
+            <p className="text-sm text-slate-700 font-semibold mt-1">
+              {settings.plainLanguage ? tramite.descripcionSencilla : tramite.descripcionCorta}
+            </p>
+          )}
+        </div>
         <button
           type="button"
-          onClick={() => {
-            if (isSpeaking) stopSpeech();
-            else speakText(`${tramite.titulo}. ${tramite.audioGuia}`);
-          }}
-          className={`touch-target-min px-4 py-2 rounded-xl border-2 text-xs font-bold flex items-center gap-2 transition-all ${
+          onClick={() => { if (isSpeaking) stopSpeech(); else speakText(`${tramite.titulo}. ${tramite.audioGuia}`, { force: true }); }}
+          className={`touch-target-min shrink-0 px-4 py-2 rounded-xl border-2 text-xs font-bold flex items-center gap-2 transition-all ${
             isSpeaking ? 'bg-amber-400 text-black border-black ring-2 ring-black' : 'bg-slate-100 text-slate-800 border-slate-300'
           }`}
         >
-          <Volume2 className="w-4 h-4 text-blue-700" />
+          {isSpeaking ? <VolumeX className="w-4 h-4" aria-hidden="true" /> : <Volume2 className="w-4 h-4 text-blue-700" aria-hidden="true" />}
           <span>{isSpeaking ? 'Detener voz' : 'Escuchar instrucciones'}</span>
         </button>
       </div>
 
-      {/* ============================================================
-          FASE 1: REQUISITOS Y GLOSARIO EN LENGUAJE CLARO (RF-15)
-          ============================================================ */}
+      {/* ════════════════════════════════════════════════════════
+          FASE 1 — REQUISITOS
+          ════════════════════════════════════════════════════════ */}
       {fase === 1 && (
-        <section aria-labelledby="fase1-heading" className="bg-white rounded-3xl border-2 border-slate-200 p-6 sm:p-8 space-y-6 shadow-sm">
-          <h2 id="fase1-heading" className="text-xl font-black text-slate-900">
-            Paso 1: Requisitos del Trámite en Lenguaje Claro
+        <section aria-labelledby="fase1-h" className="bg-white rounded-3xl border-2 border-slate-200 p-6 sm:p-8 space-y-6 shadow-sm">
+          <h2 id="fase1-h" className="text-xl font-black text-slate-900">
+            {isPictograma ? '📋 Paso 1: ¿Qué necesitas?' : 'Paso 1: Requisitos del Trámite en Lenguaje Claro'}
           </h2>
 
           <div className="bg-blue-50/70 p-5 rounded-2xl border-2 border-blue-200 space-y-3">
             <h3 className="text-sm font-black text-blue-950 uppercase tracking-wider">
-              ¿Qué necesitas para este trámite?
+              {isPictograma ? '✅ Lista de cosas que necesitas:' : '¿Qué necesitas para este trámite?'}
             </h3>
-            <ul className="space-y-2.5 text-sm text-slate-800 font-medium">
+            <ul className="space-y-2.5">
               {tramite.requisitos.map((req, i) => (
-                <li key={i} className="flex items-start gap-2.5">
-                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                <li key={i} className="flex items-start gap-2.5 text-sm text-slate-800 font-medium">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
                   <span>{req}</span>
                 </li>
               ))}
             </ul>
           </div>
 
+          {/* Tiempo estimado */}
+          <div className="flex items-center gap-2 text-sm text-slate-700 font-semibold">
+            <Clock className="w-4 h-4 text-blue-700" aria-hidden="true" />
+            <span>Tiempo estimado: <strong>{tramite.tiempoEstimado}</strong></span>
+          </div>
+
+          {/* Glosario */}
+          <details className="rounded-2xl border-2 border-slate-200 p-4">
+            <summary className="cursor-pointer font-bold text-slate-900 select-none">
+              📖 Glosario: palabras difíciles explicadas
+            </summary>
+            <dl className="mt-3 space-y-3 text-sm text-slate-800">
+              {GLOSARIO_BUROCRATICO.map((item) => (
+                <div key={item.termino}>
+                  <dt className="font-black">{item.termino}</dt>
+                  <dd className="text-slate-700">{item.significadoClaro}</dd>
+                  <dd className="text-slate-500 text-xs italic">Ejemplo: {item.ejemplo}</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+
           <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-xs font-medium text-amber-950 flex items-start gap-3">
-            <ShieldCheck className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            <ShieldCheck className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
             <div>
-              <p className="font-bold">Garantía de Accesibilidad Institucional:</p>
-              <p>No se solicitan documentos notariados ni pagos adicionales. Tus datos se validan en línea y tus ajustes razonables están activados.</p>
+              <p className="font-bold">Aviso de demostración:</p>
+              <p>Esta simulación no se conecta con ninguna institución. Los datos no se envían ni verifican en línea.</p>
             </div>
           </div>
 
@@ -458,569 +600,407 @@ ESTADO DE ACCESIBILIDAD:
               onClick={() => setFase(2)}
               className="touch-target-min px-6 py-3.5 rounded-xl bg-blue-800 hover:bg-blue-900 text-white font-black text-sm flex items-center gap-2 shadow-md focus:ring-4 focus:ring-amber-400"
             >
-              <span>Continuar: Cargar Documento</span>
-              <ArrowRight className="w-4 h-4" />
+              <span>{isPictograma ? '📄 Siguiente: subir documento' : 'Continuar: Cargar Documento'}</span>
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         </section>
       )}
 
-      {/* ============================================================
-          FASE 2: CARGA Y EXTRACCIÓN ASISTIDA DE DOCUMENTOS (RF-05, RF-06, RF-24)
-          ============================================================ */}
+      {/* ════════════════════════════════════════════════════════
+          FASE 2 — DOCUMENTO + OCR
+          ════════════════════════════════════════════════════════ */}
       {fase === 2 && (
-        <section aria-labelledby="fase2-heading" className="bg-white rounded-3xl border-2 border-slate-200 p-6 sm:p-8 space-y-6 shadow-sm">
+        <section aria-labelledby="fase2-h" className="bg-white rounded-3xl border-2 border-slate-200 p-6 sm:p-8 space-y-6 shadow-sm">
           <div className="space-y-1">
-            <h2 id="fase2-heading" className="text-xl font-black text-slate-900">
-              Paso 2: Adjuntar Documento con Extracción Asistida (OCR)
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-900 text-[11px] font-black uppercase">
+              <Keyboard className="w-3.5 h-3.5" aria-hidden="true" /> Carga compatible con teclado
+            </span>
+            <h2 id="fase2-h" className="text-xl font-black text-slate-900">
+              {isPictograma ? '📎 Paso 2: Sube tu documento' : 'Paso 2: Adjuntar Documento con Extracción de Datos'}
             </h2>
             <p className="text-xs sm:text-sm text-slate-700 font-medium">
-              Sube una foto o PDF de tu cédula. El sistema extraerá tus datos automáticamente para que no tengas que escribir todo a mano.
+              {isPictograma
+                ? 'Sube una foto de tu cédula o un PDF. El sistema leerá los datos automáticamente.'
+                : 'El sistema leerá el archivo y completará los campos del formulario con los datos encontrados. Puedes revisar y corregir antes de continuar.'}
             </p>
           </div>
 
-          {/* Control de Carga Accesible por Teclado (RF-24, WCAG 2.5.7 - Sin exigir arrastrar y soltar) */}
-          <div className="p-5 sm:p-7 rounded-2xl border-2 border-slate-200 bg-slate-50 space-y-5">
-            <input
-              ref={fileInputRef}
-              type="file"
-              id="file-upload"
-              accept=".pdf,image/png,image/jpeg"
-              onChange={handleFileUpload}
-              disabled={isExtracting}
-              className="sr-only"
-            />
-            <input
-              ref={cameraInputRef}
-              type="file"
-              id="camera-upload"
-              accept="image/png,image/jpeg"
-              capture="environment"
-              onChange={handleFileUpload}
-              disabled={isExtracting}
-              className="sr-only"
-              tabIndex={-1}
-              aria-hidden="true"
-            />
+          {savedAttachmentName && !fileUploaded && (
+            <p role="status" className="rounded-xl border-2 border-amber-300 bg-amber-50 p-4 text-sm font-semibold text-amber-950">
+              ⚠️ Borrador restaurado. El archivo «{savedAttachmentName}» no se guarda en el navegador por seguridad; selecciónalo de nuevo para continuar.
+            </p>
+          )}
 
-            <div className="text-center space-y-1">
-              <h3 className="text-lg font-black text-slate-900">¿Cómo quieres adjuntar el documento?</h3>
-              <p className="text-sm text-slate-700">Elige una opción. Ambas verifican el tamaño y el formato.</p>
+          <div className="p-6 rounded-2xl border-2 border-dashed border-blue-400 bg-blue-50/50 text-center space-y-4">
+            <input ref={fileInputRef} type="file" id="file-upload" accept=".pdf,.txt,image/png,image/jpeg"
+              onChange={handleFileUpload} tabIndex={-1} aria-hidden="true" className="sr-only" />
+
+            <div className="w-16 h-16 rounded-2xl bg-blue-100 text-blue-800 flex items-center justify-center mx-auto border border-blue-300" aria-hidden="true">
+              <Upload className="w-8 h-8" />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-3xl mx-auto">
-              <label
-                htmlFor="file-upload"
-                className={`group min-h-36 p-5 rounded-2xl border-2 border-blue-300 bg-white hover:border-blue-700 hover:bg-blue-50 cursor-pointer flex flex-col items-center justify-center text-center gap-2 shadow-sm focus-within:ring-4 focus-within:ring-amber-300 ${isExtracting ? 'opacity-50 pointer-events-none' : ''}`}
-              >
-                <span className="w-12 h-12 rounded-xl bg-blue-100 text-blue-800 flex items-center justify-center group-hover:bg-blue-200"><Upload className="w-6 h-6" aria-hidden="true" /></span>
-                <span className="font-black text-blue-950">Examinar archivos</span>
-                <span className="text-xs text-slate-600">Selecciona un PDF, JPG o PNG de tu equipo</span>
-              </label>
-              <button
-                type="button"
-                onClick={openCamera}
-                disabled={isExtracting}
-                className="group min-h-36 p-5 rounded-2xl border-2 border-teal-300 bg-white hover:border-teal-700 hover:bg-teal-50 disabled:opacity-50 disabled:cursor-not-allowed flex flex-col items-center justify-center text-center gap-2 shadow-sm focus-visible:outline focus-visible:outline-3 focus-visible:outline-amber-400"
-                aria-label="Abrir cámara para tomar una foto del documento"
-              >
-                <span className="w-12 h-12 rounded-xl bg-teal-100 text-teal-800 flex items-center justify-center group-hover:bg-teal-200"><Camera className="w-6 h-6" aria-hidden="true" /></span>
-                <span className="font-black text-teal-950">Usar la cámara</span>
-                <span className="text-xs text-slate-600">Toma una foto del documento ahora</span>
+            <div className="space-y-2">
+              <button ref={uploadButtonRef} type="button" onClick={() => fileInputRef.current?.click()}
+                aria-label="Examinar y adjuntar documento de identidad desde mi equipo"
+                className="touch-target-min inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-blue-800 hover:bg-blue-900 text-white font-black text-sm shadow-md focus:ring-4 focus:ring-amber-400">
+                <Upload className="w-5 h-5" aria-hidden="true" />
+                <span>Examinar archivo desde mi equipo</span>
               </button>
+              <p className="text-xs text-slate-700 font-semibold">PDF, JPG, PNG o TXT — máximo 5 MB</p>
             </div>
-            <p className="text-xs text-slate-600 text-center">Archivos de hasta 5 MB. En PC, permite el acceso a la cámara y abre TrámiteClaro desde localhost o HTTPS.</p>
 
-            <section aria-labelledby="uploaded-files-heading" className="max-w-3xl mx-auto w-full rounded-2xl border border-slate-200 bg-white p-4">
-              <div className="flex items-center justify-between gap-3 mb-3">
-                <h4 id="uploaded-files-heading" className="font-black text-slate-900">Archivos adjuntos</h4>
-                <span className="text-xs text-slate-600">{uploadedFiles.length} {uploadedFiles.length === 1 ? 'archivo' : 'archivos'}</span>
-              </div>
-              {uploadedFiles.length === 0 ? (
-                <p className="text-sm text-slate-600">Todavía no has añadido archivos.</p>
-              ) : (
-                <ul className="space-y-2" aria-live="polite">
-                  {uploadedFiles.map((uploaded) => {
-                    const statusLabel = uploaded.status === 'extraído' ? 'Datos extraídos' : uploaded.status === 'procesando' ? 'Extrayendo datos…' : uploaded.status === 'error' ? 'No se pudo leer' : 'Revisando archivo…';
-                    const statusStyle = uploaded.status === 'extraído' ? 'bg-emerald-100 text-emerald-900' : uploaded.status === 'error' ? 'bg-rose-100 text-rose-900' : 'bg-amber-100 text-amber-950';
-                    const sizeLabel = uploaded.size < 1024 * 1024 ? `${Math.max(1, Math.round(uploaded.size / 1024))} KB` : `${(uploaded.size / (1024 * 1024)).toFixed(1)} MB`;
-                    return (
-                      <li key={uploaded.id} className="flex items-center gap-3 rounded-xl border border-slate-200 p-3">
-                        <FileText className="w-5 h-5 shrink-0 text-blue-800" aria-hidden="true" />
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate font-bold text-sm text-slate-900" title={uploaded.name}>{uploaded.name}</p>
-                          <p className="text-xs text-slate-600">{sizeLabel}</p>
-                          {uploaded.error && <p className="text-xs text-rose-800 mt-1">{uploaded.error}</p>}
-                        </div>
-                        <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${statusStyle}`} role="status">{statusLabel}</span>
-                        <button type="button" onClick={() => removeUploadedFile(uploaded.id)} disabled={uploaded.status === 'procesando' || uploaded.status === 'validando'} className="touch-target-min shrink-0 rounded-lg border border-slate-300 px-2 text-rose-800 hover:bg-rose-50 disabled:opacity-40" aria-label={`Eliminar archivo ${uploaded.name}`} title={`Eliminar ${uploaded.name}`}>
-                          <Trash2 className="w-4 h-4" aria-hidden="true" />
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </section>
-
-            {/* Simulación rápida con 1 clic para demostración */}
-            <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
-              <button type="button" disabled={isExtracting} onClick={() => { setBlurSimulation(true); setUploadError('Prueba de borrosidad activada. Ahora selecciona una imagen para ver el mensaje de diagnóstico.'); }} className="touch-target-min text-xs font-bold text-amber-900 underline disabled:opacity-50">Probar alerta de imagen borrosa</button>
-              <button
-                type="button"
-                disabled={isExtracting}
-                onClick={() => {
-                  const demoFile = new File(['documento de identidad de demostración'], 'cedula_identidad_mendoza.pdf', { type: 'application/pdf' });
-                  processUploadedFile(demoFile);
-                }}
-                className="touch-target-min text-xs font-bold text-blue-700 underline hover:text-blue-900"
-              >
-                O usar documento guardado en perfil: "{activeUser.nombres.split(' ')[0]}_Cedula.pdf"
-              </button>
-            </div>
-            {uploadError && <p className="p-4 rounded-xl bg-rose-50 border-2 border-rose-300 text-rose-900 font-bold text-sm" role="alert" aria-live="assertive">{uploadError}</p>}
-            {cameraError && <p className="p-4 rounded-xl bg-rose-50 border-2 border-rose-300 text-rose-900 font-bold text-sm" role="alert" aria-live="assertive">{cameraError}</p>}
+            {/* Botón de demo con archivo de perfil */}
+            <button type="button"
+              onClick={() => processSelectedFile({ name: `${activeUser.nombres.split(' ')[0]}_Cedula.pdf`, size: 148 * 1024, type: 'application/pdf' })}
+              className="touch-target-min px-4 py-2 rounded-xl bg-white hover:bg-blue-100 border-2 border-blue-300 text-xs font-black text-blue-900">
+              Usar documento guardado en mi perfil (demostración)
+            </button>
           </div>
 
-          {isCameraOpen && (
-              <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm p-4 flex items-center justify-center" role="dialog" aria-modal="true" aria-labelledby="camera-dialog-title" onKeyDown={(event) => { if (event.key === 'Escape') stopCamera(); }}>
-              <div className="w-full max-w-2xl rounded-3xl bg-white border-2 border-slate-300 shadow-2xl overflow-hidden">
-                <div className="p-4 sm:p-5 bg-slate-900 text-white flex items-center justify-between gap-3">
-                  <div>
-                    <h3 id="camera-dialog-title" className="text-lg font-black">Toma una foto del documento</h3>
-                    <p className="text-sm text-slate-200">Centra la cédula y procura tener buena iluminación.</p>
-                  </div>
-                  <button type="button" onClick={stopCamera} className="touch-target-min px-4 rounded-xl border border-white/50 font-bold hover:bg-white/10">Cerrar</button>
-                </div>
-                <div className="p-4 sm:p-6 space-y-4">
-                  <div className="relative overflow-hidden rounded-2xl bg-black border-2 border-slate-300 aspect-video flex items-center justify-center">
-                    <video ref={cameraVideoRef} autoPlay playsInline muted aria-label="Vista previa de la cámara" className="w-full h-full object-contain" />
-                    {isCameraStarting && <p className="absolute text-white font-bold" role="status" aria-live="polite">Esperando permiso e iniciando cámara…</p>}
-                  </div>
-                  {cameraError && <p role="alert" className="text-sm font-bold text-rose-800">{cameraError}</p>}
-                  <div className="flex flex-col-reverse sm:flex-row justify-end gap-3">
-                    <button type="button" onClick={stopCamera} className="touch-target-min px-5 py-3 rounded-xl border-2 border-slate-300 text-slate-800 font-bold">Cancelar</button>
-                    <button type="button" onClick={captureCameraPhoto} disabled={isCameraStarting} className="touch-target-min px-5 py-3 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white font-black inline-flex items-center justify-center gap-2"><Camera className="w-5 h-5" aria-hidden="true" />Capturar foto</button>
-                  </div>
-                </div>
-              </div>
+          {/* Error de archivo */}
+          {fileError && (
+            <div role="alert" className="p-4 rounded-xl bg-rose-50 border-2 border-rose-500 text-rose-950 font-bold text-sm flex items-center gap-2">
+              <AlertCircle className="w-5 h-5 text-rose-700 shrink-0" aria-hidden="true" />
+              <span>{fileError}</span>
             </div>
           )}
 
-          {/* Estado de la Extracción Asistida (RF-06, RF-07) */}
+          {/* Extracción en curso */}
           {isExtracting && (
-            <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 flex items-center gap-3" role="status" aria-live="polite">
-              <RefreshCw className="w-5 h-5 text-amber-700 animate-spin" />
-              <span className="text-xs font-bold text-amber-950">
-                Extrayendo datos de la cédula mediante OCR asistido...
-              </span>
+            <div role="status" aria-live="polite" className="p-4 rounded-xl bg-blue-50 border-2 border-blue-300 text-blue-950 font-semibold text-sm flex items-center gap-3">
+              <div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" aria-hidden="true" />
+              <span>Leyendo el documento y extrayendo datos... Por favor espera.</span>
             </div>
           )}
 
-          {extractionCompleted && (
-            <div className="p-5 rounded-2xl bg-emerald-50 border-2 border-emerald-400 space-y-3" role="status" aria-live="polite">
-              <div className="flex items-center gap-2 text-emerald-950 font-black text-sm">
-                <CheckCircle2 className="w-5 h-5 text-emerald-700" />
-                <span>¡Datos extraídos con éxito! (Sin entrada redundante — WCAG 3.3.7)</span>
+          {/* Resultado de extracción */}
+          {extractionCompleted && fileUploaded && (
+            <div role="status" aria-live="polite" className="p-5 rounded-2xl bg-emerald-50 border-2 border-emerald-400 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-700" aria-hidden="true" />
+                  <span className="font-black text-emerald-950 text-sm">{fileUploaded.name}</span>
+                  <span className="text-xs text-emerald-800 font-semibold">({fileUploaded.sizeKB} KB)</span>
+                </div>
+                <button type="button" onClick={handleRemoveFile}
+                  className="touch-target-min p-1.5 rounded-lg hover:bg-rose-100 text-rose-700 border border-rose-300"
+                  aria-label="Eliminar archivo adjunto">
+                  <Trash2 className="w-4 h-4" aria-hidden="true" />
+                </button>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-white p-3 rounded-xl border border-emerald-200">
-                <p><strong>Cédula extraída:</strong> {formData.cedula}</p>
-                <p><strong>Titular detectado:</strong> {formData.nombres}</p>
+
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                {formData.cedula && <div className="bg-white rounded-lg p-2 border border-emerald-200"><span className="font-black text-slate-700">Cédula:</span> <span className="font-semibold">{formData.cedula}</span></div>}
+                {formData.nombres && <div className="bg-white rounded-lg p-2 border border-emerald-200"><span className="font-black text-slate-700">Nombres:</span> <span className="font-semibold">{formData.nombres}</span></div>}
+                {formData.carrera && <div className="bg-white rounded-lg p-2 border border-emerald-200 col-span-2"><span className="font-black text-slate-700">Carrera:</span> <span className="font-semibold">{formData.carrera}</span></div>}
               </div>
+
+              <p className="text-xs text-emerald-900 font-semibold">
+                ✅ Datos precargados en el formulario. Revísalos en el siguiente paso y corrige si algo no es correcto.
+              </p>
             </div>
           )}
 
-          <div className="flex justify-between items-center pt-2">
-            <button
-              type="button"
-              onClick={() => setFase(1)}
-              className="touch-target-min px-4 py-2.5 rounded-xl border border-slate-300 font-bold text-xs text-slate-800"
-            >
-              Volver
+          <div className="flex justify-between gap-3 pt-2">
+            <button type="button" onClick={() => setFase(1)}
+              className="touch-target-min px-5 py-3 rounded-xl bg-white border-2 border-slate-300 text-slate-800 font-bold text-sm flex items-center gap-2">
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" /> Volver
             </button>
-
-            <button
-              type="button"
-              onClick={() => setFase(3)}
-              disabled={isExtracting || !canContinueToForm}
-              aria-describedby={isExtracting || !canContinueToForm ? 'document-required-message' : undefined}
-              className="touch-target-min px-6 py-3.5 rounded-xl bg-blue-800 hover:bg-blue-900 disabled:bg-slate-400 disabled:cursor-not-allowed text-white font-black text-sm flex items-center gap-2 shadow-md focus:ring-4 focus:ring-amber-400"
-            >
-              <span>{isExtracting ? 'Extrayendo datos…' : hasUnreadableFiles ? 'Elimina archivos con error' : !hasExtractedDocument ? 'Carga un documento legible' : 'Continuar al Formulario'}</span>
-              {!isExtracting && canContinueToForm && <ArrowRight className="w-4 h-4" />}
+            <button type="button" onClick={() => { if (extractionCompleted || savedAttachmentName) setFase(3); else { playSoundAlert('error'); announceToScreenReader('Adjunta un documento primero.', 'assertive'); } }}
+              className="touch-target-min px-6 py-3.5 rounded-xl bg-blue-800 hover:bg-blue-900 text-white font-black text-sm flex items-center gap-2 shadow-md focus:ring-4 focus:ring-amber-400">
+              <span>{isPictograma ? '📝 Siguiente: llenar datos' : 'Continuar: Completar Formulario'}</span>
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
-          {(isExtracting || !canContinueToForm) && <p id="document-required-message" className="text-sm text-amber-950 font-semibold text-right" role="status" aria-live="polite">{isExtracting ? 'Espera a que termine la extracción para continuar.' : hasUnreadableFiles && hasExtractedDocument ? 'Hay archivos que no se pudieron procesar. Elimínalos para continuar con el documento ya extraído.' : hasUnreadableFiles ? 'Elimina los archivos que no se pudieron procesar y adjunta uno legible para continuar.' : uploadedFiles.length === 0 ? 'Adjunta un documento y espera a que sus datos se extraigan correctamente para continuar.' : 'Ninguno de los archivos adjuntos se ha podido leer. Sube uno legible y espera a que sus datos se extraigan.'}</p>}
         </section>
       )}
 
-      {/* ============================================================
-          FASE 3: FORMULARIO GUIADO + ASISTENTE CONVERSACIONAL (RF-08, RF-09, RF-17, RF-18)
-          ============================================================ */}
+      {/* ════════════════════════════════════════════════════════
+          FASE 3 — FORMULARIO + ASISTENTE IA
+          ════════════════════════════════════════════════════════ */}
       {fase === 3 && (
-        <section aria-labelledby="fase3-heading" className="space-y-6">
-          <ErrorSummaryBanner errors={formErrors} onFocusField={handleFocusField} />
+        <section aria-labelledby="fase3-h" className="space-y-5">
+          <div className="bg-white rounded-3xl border-2 border-slate-200 p-6 sm:p-8 space-y-6 shadow-sm">
+            <h2 id="fase3-h" className="text-xl font-black text-slate-900">
+              {isPictograma ? '✏️ Paso 3: Revisa y completa tus datos' : 'Paso 3: Formulario del Trámite'}
+            </h2>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            
-            {/* Formulario Principal (2 Columnas) */}
-            <div className="lg:col-span-2 bg-white rounded-3xl border-2 border-slate-200 p-6 sm:p-8 space-y-5 shadow-sm">
-              <h2 id="fase3-heading" className="text-xl font-black text-slate-900">
-                Paso 3: Verificación y Completado de Campos
-              </h2>
+            {/* Banner de error accesible */}
+            <ErrorSummaryBanner errors={formErrors} onFocusField={(k) => { const t = fieldRefs[k]?.current; if (t) { t.focus(); t.scrollIntoView({ behavior: 'smooth', block: 'center' }); } }} autoFocusBanner={false} />
 
-              <div className="space-y-4">
-                {/* Campo Cédula */}
-                <div className="space-y-1.5">
-                  <label htmlFor="input-flow-cedula" className="block text-xs font-black text-slate-800 uppercase tracking-wider">
-                    Cédula de Identidad <span className="text-rose-700">— Obligatorio</span>
-                  </label>
-                  <input
-                    ref={fieldRefs.cedula}
-                    id="input-flow-cedula"
-                    type="text"
-                    value={formData.cedula}
-                    onChange={(e) => updateField('cedula', e.target.value.replace(/\D/g, '').slice(0, 10))}
-                    aria-invalid={Boolean(formErrors.cedula)} aria-describedby={formErrors.cedula ? 'error-cedula' : 'help-cedula'} inputMode="numeric" autoComplete="username"
-                    className="touch-target-min w-full px-4 py-2.5 rounded-xl border-2 border-slate-300 focus:border-blue-700 focus:ring-4 focus:ring-blue-200 font-bold text-base"
-                    placeholder="1723456789"
-                  />
-                  <p id="help-cedula" className="text-xs text-slate-600">Escribe 10 dígitos, sin guiones.</p>
-                  {formErrors.cedula && (
-                    <p id="error-cedula" className="text-xs font-bold text-rose-700 flex items-center gap-1" role="alert">
-                      <AlertCircle className="w-4 h-4" /> {formErrors.cedula.message}
-                    </p>
-                  )}
-                </div>
+            {/* Campos dinámicos del trámite */}
+            <div className="space-y-5">
+              {tramite.camposRequeridos.map((campo) => {
+                const isError = formErrors[campo.id];
+                const baseInput = 'touch-target-min w-full px-3.5 py-2.5 rounded-xl border-2 text-base font-semibold transition-all';
+                const errorClass = isError ? 'border-rose-600 bg-rose-50 focus:ring-4 focus:ring-rose-300' : 'border-slate-300 focus:border-blue-700 focus:ring-4 focus:ring-blue-200';
 
-                {/* Campo Nombres */}
-                <div className="space-y-1.5">
-                  <label htmlFor="input-flow-nombres" className="block text-xs font-black text-slate-800 uppercase tracking-wider">
-                    Nombres y Apellidos Completos <span className="text-rose-700">— Obligatorio</span>
-                  </label>
-                  <input
-                    ref={fieldRefs.nombres}
-                    id="input-flow-nombres"
-                    type="text"
-                    value={formData.nombres}
-                    onChange={(e) => updateField('nombres', e.target.value)}
-                    aria-invalid={Boolean(formErrors.nombres)} aria-describedby={formErrors.nombres ? 'error-nombres' : 'help-nombres'} autoComplete="name"
-                    className="touch-target-min w-full px-4 py-2.5 rounded-xl border-2 border-slate-300 focus:border-blue-700 focus:ring-4 focus:ring-blue-200 font-bold text-base"
-                    placeholder="Nombres completos"
-                  />
-                  <p id="help-nombres" className="text-xs text-slate-600">Confirma el nombre que aparece en tu documento.</p>
-                  {formErrors.nombres && <p id="error-nombres" role="alert" className="text-xs font-bold text-rose-700">{formErrors.nombres.message} {formErrors.nombres.howToFix}</p>}
-                </div>
+                return (
+                  <div key={campo.id} className="space-y-1.5">
+                    <label htmlFor={`field-${campo.id}`} className="block text-sm font-extrabold text-slate-900">
+                      {isPictograma ? `${campo.label}` : campo.label}
+                      {['cedula','nombres','carrera'].includes(campo.id) && <span className="text-rose-600 ml-1">*</span>}
+                    </label>
 
-                {/* Campo Carrera */}
-                <div className="space-y-1.5">
-                  <label htmlFor="input-flow-carrera" className="block text-xs font-black text-slate-800 uppercase tracking-wider">
-                    Carrera Universitaria <span className="text-slate-600">— Opcional</span>
-                  </label>
-                  <input
-                    ref={fieldRefs.carrera}
-                    id="input-flow-carrera"
-                    type="text"
-                    value={formData.carrera}
-                    onChange={(e) => setFormData({ ...formData, carrera: e.target.value })}
-                    aria-describedby="help-carrera"
-                    className="touch-target-min w-full px-4 py-2.5 rounded-xl border-2 border-slate-300 focus:border-blue-700 font-bold text-sm"
-                  />
-                  <p id="help-carrera" className="text-xs text-slate-600">Puedes dejar este dato como está o corregirlo.</p>
-                </div>
+                    {settings.plainLanguage && campo.ayuda && (
+                      <p className="text-xs text-slate-600 font-medium">💡 {campo.ayuda}</p>
+                    )}
 
-                {/* Campo Semestre */}
-                <div className="space-y-1.5">
-                  <label htmlFor="input-flow-semestre" className="block text-xs font-black text-slate-800 uppercase tracking-wider">
-                    Nivel o Semestre Cursado <span className="text-rose-700">— Obligatorio</span>
-                  </label>
-                  <select
-                    ref={fieldRefs.semestre}
-                    id="input-flow-semestre"
-                    required
-                    value={formData.semestre}
-                    onChange={(e) => updateField('semestre', e.target.value)}
-                    aria-invalid={Boolean(formErrors.semestre)} aria-describedby={formErrors.semestre ? 'error-semestre' : 'help-semestre'}
-                    className={`touch-target-min w-full px-4 py-2.5 rounded-xl border-2 focus:border-blue-700 font-bold text-sm bg-white ${formErrors.semestre ? 'border-rose-600' : 'border-slate-300'}`}
-                  >
-                    <option value="">Selecciona tu nivel o semestre</option>
-                    <option value="1er Semestre">1er Semestre</option>
-                    <option value="2do Semestre">2do Semestre</option>
-                    <option value="3er Semestre">3er Semestre</option>
-                    <option value="4to Semestre">4to Semestre</option>
-                    <option value="5to Semestre">5to Semestre</option>
-                    <option value="6to Semestre">6to Semestre</option>
-                    <option value="7mo Semestre">7mo Semestre</option>
-                    <option value="8vo Semestre">8vo Semestre</option>
-                  </select>
-                  <p id={formErrors.semestre ? 'error-semestre' : 'help-semestre'} className={`text-xs ${formErrors.semestre ? 'text-rose-700 font-bold' : 'text-slate-600'}`} role={formErrors.semestre ? 'alert' : undefined}>{formErrors.semestre?.message || 'Elige el nivel que cursas actualmente.'}</p>
-                </div>
+                    {campo.tipo === 'select' ? (
+                      <select
+                        id={`field-${campo.id}`}
+                        ref={fieldRefs[campo.id]}
+                        value={formData[campo.id] || ''}
+                        onChange={e => updateField(campo.id, e.target.value)}
+                        className={`${baseInput} ${errorClass}`}
+                        aria-invalid={Boolean(isError)}
+                      >
+                        <option value="">— Selecciona una opción —</option>
+                        {(campo.opciones || []).map(op => <option key={op} value={op}>{op}</option>)}
+                      </select>
+                    ) : campo.tipo === 'textarea' ? (
+                      <textarea
+                        id={`field-${campo.id}`}
+                        ref={fieldRefs[campo.id]}
+                        rows={3}
+                        value={formData[campo.id] || ''}
+                        onChange={e => updateField(campo.id, e.target.value)}
+                        placeholder={campo.placeholder}
+                        className={`${baseInput} ${errorClass} resize-none`}
+                        aria-invalid={Boolean(isError)}
+                      />
+                    ) : (
+                      <input
+                        id={`field-${campo.id}`}
+                        ref={fieldRefs[campo.id]}
+                        type={campo.tipo || 'text'}
+                        value={formData[campo.id] || ''}
+                        onChange={e => updateField(campo.id, e.target.value)}
+                        placeholder={campo.placeholder}
+                        className={`${baseInput} ${errorClass}`}
+                        aria-invalid={Boolean(isError)}
+                        inputMode={campo.tipo === 'number' ? 'numeric' : undefined}
+                      />
+                    )}
 
-                {/* Campo Motivo */}
-                <div className="space-y-1.5">
-                  <label htmlFor="input-flow-motivo" className="block text-xs font-black text-slate-800 uppercase tracking-wider">
-                    Motivo o Finalidad del Trámite <span className="text-rose-700">— Obligatorio</span>
-                  </label>
-                  <select
-                    ref={fieldRefs.motivo}
-                    id="input-flow-motivo"
-                    required
-                    value={formData.motivo}
-                    onChange={(e) => updateField('motivo', e.target.value)}
-                    aria-invalid={Boolean(formErrors.motivo)} aria-describedby={formErrors.motivo ? 'error-motivo' : 'help-motivo'}
-                    className={`touch-target-min w-full px-4 py-2.5 rounded-xl border-2 focus:border-blue-700 font-bold text-sm bg-white ${formErrors.motivo ? 'border-rose-600' : 'border-slate-300'}`}
-                  >
-                    <option value="">Selecciona el motivo de la solicitud</option>
-                    <option value="Trámite de Beca o Descuento">Trámite de Beca o Descuento</option>
-                    <option value="Pasantías o Prácticas Preprofesionales">Pasantías o Prácticas Preprofesionales</option>
-                    <option value="Seguro Médico / IESS">Seguro Médico / IESS</option>
-                    <option value="Uso Personal o Familiar">Uso Personal o Familiar</option>
-                  </select>
-                  <p id={formErrors.motivo ? 'error-motivo' : 'help-motivo'} className={`text-xs ${formErrors.motivo ? 'text-rose-700 font-bold' : 'text-slate-600'}`} role={formErrors.motivo ? 'alert' : undefined}>{formErrors.motivo?.message || 'Selecciona para qué necesitas el trámite.'}</p>
-                </div>
-              </div>
-
-              <div className="flex justify-between items-center pt-4 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setFase(2)}
-                  className="touch-target-min px-4 py-2.5 rounded-xl border border-slate-300 font-bold text-xs text-slate-800"
-                >
-                  Volver a documentos
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleNextStepFromForm}
-                  className="touch-target-min px-6 py-3.5 rounded-xl bg-blue-800 hover:bg-blue-900 text-white font-black text-sm flex items-center gap-2 shadow-md focus:ring-4 focus:ring-amber-400"
-                >
-                  <span>Revisar Resumen Final</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
+                    {isError && (
+                      <p role="alert" className="text-xs font-bold text-rose-700 flex items-center gap-1">
+                        <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>{isError.message}</span>
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
             </div>
+          </div>
 
-            {/* Asistente Conversacional Integrado (RF-17, RF-18, RF-25) */}
-            <aside aria-label="Asistente Conversacional de IA" className="bg-linear-to-b from-blue-900 to-indigo-950 text-white rounded-3xl p-6 border-2 border-blue-950 flex flex-col justify-between space-y-4 shadow-md">
-              <div className="space-y-3">
-                <div className="flex items-center gap-2.5 border-b border-blue-800 pb-3">
-                  <div className="w-9 h-9 rounded-xl bg-amber-400 text-black flex items-center justify-center font-black">
-                    <Bot className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="font-black text-base text-white leading-tight">
-                      Asistente TrámiteClaro
-                    </h3>
-                    <span className="text-[11px] text-amber-300 font-semibold">
-                      Guía paso a paso (RF-17)
-                    </span>
-                  </div>
+          {/* Panel del Asistente IA */}
+          {!isAiAssistantComplete && (
+            <div className="bg-blue-950 rounded-3xl border-2 border-blue-800 p-5 sm:p-6 space-y-4 shadow-md">
+              <div className="flex items-center gap-2">
+                <Bot className="w-6 h-6 text-amber-400" aria-hidden="true" />
+                <h3 className="font-black text-white text-base">
+                  {isPictograma ? '🤖 Asistente: te hago una pregunta' : 'Asistente IA: completar campos con dictado'}
+                </h3>
+              </div>
+
+              <div className="bg-blue-900/60 rounded-2xl p-4 space-y-3">
+                <p className="text-sm font-bold text-blue-100">
+                  {isPictograma ? `Pregunta ${aiQuestionIndex + 1}:` : `Pregunta ${aiQuestionIndex + 1} de ${AI_QUESTIONS.length}:`}
+                </p>
+                <p className="text-base font-black text-white">{currentAiQuestion.question}</p>
+
+                <div className="flex gap-2">
+                  <button type="button" onClick={handleToggleVoiceDictation}
+                    className={`touch-target-min px-4 py-2.5 rounded-xl border-2 text-sm font-black flex items-center gap-2 transition-all ${
+                      isListening ? 'bg-rose-500 text-white border-rose-700 animate-pulse' : 'bg-blue-800 text-white border-blue-600 hover:bg-blue-700'
+                    }`}
+                    aria-label={isListening ? 'Detener dictado por voz' : 'Iniciar dictado por voz'}>
+                    {isListening ? <MicOff className="w-4 h-4" aria-hidden="true" /> : <Mic className="w-4 h-4" aria-hidden="true" />}
+                    <span>{isListening ? 'Escuchando...' : 'Dictar respuesta'}</span>
+                  </button>
                 </div>
 
-                <div className="bg-blue-800/60 p-4 rounded-2xl border border-blue-600 text-xs text-blue-100 space-y-2">
-                  <p className="font-extrabold text-amber-300 text-xs">
-                    Pregunta {aiQuestionIndex + 1} de {AI_QUESTIONS.length}:
-                  </p>
-                  <p className="text-sm font-bold text-white">
-                    {AI_QUESTIONS[aiQuestionIndex].question}
-                  </p>
-                </div>
+                {dictationStatus && (
+                  <p role="status" aria-live="polite" className="text-xs text-blue-200 font-semibold">{dictationStatus}</p>
+                )}
 
-                <div className="space-y-2">
-                  <label htmlFor="ai-voice-input" className="block text-[11px] font-black uppercase tracking-wider text-blue-200">
-                    Tu respuesta (por dictado o texto):
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      id="ai-voice-input"
-                      type="text"
-                      value={userSpeechInput}
-                      onChange={(e) => setUserSpeechInput(e.target.value)}
-                      placeholder="Escribe o dicta aquí..."
-                      className="touch-target-min flex-1 px-3 py-2 rounded-xl bg-blue-950/80 border border-blue-600 text-xs font-bold text-white placeholder-blue-300"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        // Dictado por voz simulado con reconocimiento nativo
-                        if (!isListening) {
-                          setIsListening(true);
-                          setTimeout(() => {
-                            setUserSpeechInput('1723456789');
-                            setIsListening(false);
-                          }, 1500);
-                        }
-                      }}
-                      className={`touch-target-min p-2.5 rounded-xl border font-bold text-xs ${
-                        isListening ? 'bg-amber-400 text-black animate-pulse' : 'bg-blue-800 text-white'
-                      }`}
-                      title="Dictar respuesta por voz (RF-25)"
-                      aria-label="Dictar por voz"
-                    >
-                      <Mic className="w-4 h-4" />
+                {userSpeechInput && !isReviewingAiAnswer && (
+                  <div className="space-y-2">
+                    <p className="text-xs text-blue-300 font-semibold">Respuesta capturada:</p>
+                    <input type="text" value={userSpeechInput} onChange={e => setUserSpeechInput(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-white text-slate-900 font-semibold text-sm border-2 border-blue-300 focus:ring-2 focus:ring-amber-400"
+                      aria-label="Revisa y edita tu respuesta antes de confirmar" />
+                    <button type="button"
+                      onClick={() => { handleAiConfirmAnswer(currentAiQuestion.field, userSpeechInput); setUserSpeechInput(''); setDictationStatus(''); }}
+                      className="touch-target-min w-full px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-black text-sm flex items-center justify-center gap-2">
+                      <Check className="w-4 h-4" aria-hidden="true" />
+                      Confirmar e insertar en el formulario
                     </button>
                   </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (userSpeechInput.trim()) {
-                      handleAiConfirmAnswer(AI_QUESTIONS[aiQuestionIndex].field, userSpeechInput.trim());
-                      setUserSpeechInput('');
-                    }
-                  }}
-                  className="touch-target-min w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-black text-xs transition-all shadow-xs"
-                >
-                  Confirmar e insertar en el campo (RF-18)
-                </button>
+                )}
               </div>
 
-              <div className="text-[11px] text-blue-200 border-t border-blue-800 pt-3 flex items-center gap-1.5">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>Progreso guardado automáticamente (RF-16)</span>
-              </div>
-            </aside>
+              <button type="button" onClick={() => setIsAiAssistantComplete(true)}
+                className="touch-target-min text-xs text-blue-300 underline font-semibold hover:text-white">
+                Omitir asistente, completaré los campos manualmente
+              </button>
+            </div>
+          )}
 
+          {isAiAssistantComplete && (
+            <p role="status" className="rounded-xl border-2 border-emerald-300 bg-emerald-50 p-3 text-sm font-semibold text-emerald-950">
+              ✅ Asistente completado. Revisa los datos en el formulario de arriba y continúa.
+            </p>
+          )}
+
+          <div className="flex justify-between gap-3">
+            <button type="button" onClick={() => setFase(2)}
+              className="touch-target-min px-5 py-3 rounded-xl bg-white border-2 border-slate-300 text-slate-800 font-bold text-sm flex items-center gap-2">
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" /> Volver
+            </button>
+            <button type="button"
+              onClick={() => { if (validateForm()) { playSoundAlert('success'); setFase(4); announceToScreenReader('Formulario correcto. Pasando al resumen.', 'polite'); } }}
+              className="touch-target-min px-6 py-3.5 rounded-xl bg-blue-800 hover:bg-blue-900 text-white font-black text-sm flex items-center gap-2 shadow-md focus:ring-4 focus:ring-amber-400">
+              <span>{isPictograma ? '👁️ Ver resumen' : 'Continuar: Ver Resumen'}</span>
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </button>
           </div>
         </section>
       )}
 
-      {/* ============================================================
-          FASE 4: RESUMEN Y CONFIRMACIÓN EXPLÍCITA (RF-10, RF-11, WCAG 3.3.4)
-          ============================================================ */}
+      {/* ════════════════════════════════════════════════════════
+          FASE 4 — RESUMEN Y CONFIRMACIÓN
+          ════════════════════════════════════════════════════════ */}
       {fase === 4 && (
-        <section aria-labelledby="fase4-heading" className="bg-white rounded-3xl border-2 border-slate-200 p-6 sm:p-8 space-y-6 shadow-sm">
-          <div className="space-y-1">
-            <h2 id="fase4-heading" className="text-xl font-black text-slate-900">
-              Paso 4: Resumen Final y Confirmación de Envío
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-700 font-medium">
-              Por favor revisa que todos los datos sean correctos antes de confirmar el envío formal (Prevención de errores — WCAG 3.3.4).
-            </p>
+        <section aria-labelledby="fase4-h" className="bg-white rounded-3xl border-2 border-slate-200 p-6 sm:p-8 space-y-6 shadow-sm">
+          <h2 id="fase4-h" className="text-xl font-black text-slate-900">
+            {isPictograma ? '👁️ Paso 4: Revisa todo antes de enviar' : 'Paso 4: Revisión Final del Trámite'}
+          </h2>
+
+          <div className="bg-slate-50 rounded-2xl border-2 border-slate-200 divide-y divide-slate-200">
+            <div className="p-4 flex justify-between items-center">
+              <span className="text-xs font-black text-slate-700 uppercase tracking-wider">Trámite</span>
+              <span className="text-sm font-black text-slate-900">{tramite.titulo}</span>
+            </div>
+            {tramite.camposRequeridos.map(campo => (
+              <div key={campo.id} className="p-4 flex justify-between items-start gap-4">
+                <span className="text-xs font-bold text-slate-600 shrink-0">{campo.label}</span>
+                <span className="text-sm font-semibold text-slate-900 text-right break-words max-w-[60%]">
+                  {formData[campo.id] || <em className="text-slate-400 font-normal">— no completado —</em>}
+                </span>
+              </div>
+            ))}
           </div>
 
-          <div className="p-5 rounded-2xl bg-slate-50 border-2 border-slate-200 space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-              <div>
-                <span className="text-xs font-bold text-slate-700 uppercase">Trámite:</span>
-                <p className="font-black text-slate-900">{tramite.titulo}</p>
-              </div>
-              <div>
-                <span className="text-xs font-bold text-slate-700 uppercase">Institución:</span>
-                <p className="font-black text-slate-900">{tramite.institucion}</p>
-              </div>
-              <div>
-                <span className="text-xs font-bold text-slate-700 uppercase">Cédula del Solicitante:</span>
-                <p className="font-black text-slate-900">{formData.cedula}</p>
-              </div>
-              <div>
-                <span className="text-xs font-bold text-slate-700 uppercase">Nombres Completos:</span>
-                <p className="font-black text-slate-900">{formData.nombres}</p>
-              </div>
-              <div>
-                <span className="text-xs font-bold text-slate-700 uppercase">Carrera y Semestre:</span>
-                <p className="font-black text-slate-900">{formData.carrera} ({formData.semestre})</p>
-              </div>
-              <div>
-                <span className="text-xs font-bold text-slate-700 uppercase">Motivo:</span>
-                <p className="font-black text-slate-900">{formData.motivo}</p>
-              </div>
+          <label className="flex items-start gap-3 p-4 bg-blue-50 rounded-xl border-2 border-blue-200 cursor-pointer select-none">
+            <input type="checkbox" checked={confirmedSubmission}
+              onChange={e => setConfirmedSubmission(e.target.checked)}
+              className="w-5 h-5 mt-0.5 accent-blue-800 shrink-0" />
+            <span className="text-sm font-semibold text-blue-950">
+              Confirmo que los datos son correctos y autorizo el envío de esta solicitud de demostración.
+            </span>
+          </label>
+
+          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-xs text-amber-950 font-medium flex items-start gap-2">
+            <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>Esta es una demostración. No se envía ninguna solicitud a ninguna institución.</span>
+          </div>
+
+          <div className="flex justify-between gap-3 flex-wrap">
+            <button type="button" onClick={() => setFase(3)}
+              className="touch-target-min px-5 py-3 rounded-xl bg-white border-2 border-slate-300 text-slate-800 font-bold text-sm flex items-center gap-2">
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" /> Volver a editar
+            </button>
+            <button type="button" onClick={handleFinalSubmit} disabled={!confirmedSubmission || isSubmitting}
+              className="touch-target-min px-6 py-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white font-black text-sm flex items-center gap-2 shadow-md focus:ring-4 focus:ring-amber-400 transition-all">
+              {isSubmitting
+                ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" aria-hidden="true" /><span>Procesando...</span></>
+                : <><Check className="w-4 h-4" aria-hidden="true" /><span>{isPictograma ? '🚀 Enviar' : 'Enviar Solicitud de Demostración'}</span></>}
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* ════════════════════════════════════════════════════════
+          FASE 5 — RESULTADO Y PDF
+          ════════════════════════════════════════════════════════ */}
+      {fase === 5 && (
+        <section
+          aria-labelledby="fase5-h"
+          className="bg-white rounded-3xl border-4 border-emerald-500 p-6 sm:p-10 space-y-7 text-center shadow-md"
+        >
+          <div className="flex flex-col items-center gap-3">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 text-emerald-950 border border-emerald-300 text-xs font-black uppercase">
+              <Check className="w-4 h-4" aria-hidden="true" /> Trámite finalizado
+            </span>
+            <div className="w-24 h-24 rounded-full bg-emerald-100 border-4 border-emerald-600 text-emerald-700 flex items-center justify-center shadow-sm" aria-hidden="true">
+              <CheckCircle2 className="w-14 h-14" />
             </div>
           </div>
 
-          {/* Confirmación explícita con checkbox accesible */}
-          <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 flex items-start gap-3">
-            <input
-              type="checkbox"
-              id="confirm-send"
-              required
-              defaultChecked
-              className="mt-1 w-5 h-5 rounded border-2 border-blue-600 text-blue-700"
-            />
-            <label htmlFor="confirm-send" className="text-xs sm:text-sm font-bold text-blue-950 cursor-pointer select-none">
-              Confirmo que los datos ingresados son verídicos y autorizo la emisión oficial del certificado correspondiente.
-            </label>
-          </div>
-
-          <div className="flex justify-between items-center pt-2">
-            <button
-              type="button"
-              onClick={() => setFase(3)}
-              className="touch-target-min px-4 py-2.5 rounded-xl border border-slate-300 font-bold text-xs text-slate-800"
-            >
-              Modificar datos
-            </button>
-
-            <button
-              type="button"
-              onClick={handleFinalSubmit}
-              disabled={isSubmitting}
-              className="touch-target-min px-7 py-3.5 rounded-xl bg-blue-800 hover:bg-blue-900 text-white font-black text-base flex items-center gap-2 shadow-md focus:ring-4 focus:ring-amber-400"
-            >
-              {isSubmitting ? (
-                <>
-                  <RefreshCw className="w-5 h-5 animate-spin" />
-                  <span>Emitiendo documento...</span>
-                </>
-              ) : (
-                <>
-                  <span>Confirmar y Enviar Trámite</span>
-                  <ArrowRight className="w-5 h-5" />
-                </>
-              )}
-            </button>
-          </div>
-        </section>
-      )}
-
-      {/* ============================================================
-          FASE 5: PANTALLA DE ÉXITO Y CERTIFICADO PDF ACCESIBLE (RF-20, RF-27)
-          ============================================================ */}
-      {fase === 5 && (
-        <section aria-labelledby="fase5-heading" className="bg-white rounded-3xl border-2 border-slate-200 p-6 sm:p-10 space-y-8 text-center shadow-md">
-          <div className="w-20 h-20 rounded-full bg-emerald-100 border-4 border-emerald-500 text-emerald-600 flex items-center justify-center mx-auto shadow-sm">
-            <CheckCircle2 className="w-12 h-12" aria-hidden="true" />
-          </div>
-
-          <div className="space-y-2 max-w-lg mx-auto">
-            <h2 id="fase5-heading" className="text-2xl sm:text-3xl font-black text-slate-900">
-              ¡Trámite Completado Exitosamente!
+          <div className="space-y-2 max-w-xl mx-auto">
+            <h2 id="fase5-h" className="text-2xl sm:text-3xl font-black text-slate-950">
+              {isPictograma ? '🎉 ¡Listo!' : 'Simulación completada con éxito'}
             </h2>
-            <p className="text-sm text-slate-700 font-medium">
-              Tu certificado ha sido generado con firma digital institucional y cumple con la normativa técnica de accesibilidad.
+            <p className="text-sm sm:text-base text-slate-700 font-semibold leading-relaxed">
+              {isPictograma
+                ? 'Tu trámite fue enviado. No es real, es una práctica. Puedes descargar el comprobante.'
+                : 'Se generó un resultado de demostración. No se envió ninguna solicitud a ninguna institución. Puedes descargar un PDF de ejemplo.'}
             </p>
+            {comprobanteCodigo && (
+              <div className="mt-3 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-100 border-2 border-slate-300">
+                <span className="text-xs font-bold text-slate-700">Código de demostración:</span>
+                <code className="font-black text-blue-900 text-sm">{comprobanteCodigo}</code>
+              </div>
+            )}
           </div>
 
-          <div className="p-5 rounded-2xl bg-slate-100 border-2 border-slate-300 max-w-md mx-auto text-left space-y-2 text-xs">
-            <p><strong>Código Oficial de Trámite:</strong> <span className="font-mono text-sm font-black text-blue-900">{comprobanteCodigo}</span></p>
-            <p><strong>Titular:</strong> {formData.nombres}</p>
-            <p><strong>Cédula:</strong> {formData.cedula}</p>
-            <p><strong>Documento emitido:</strong> {tramite.titulo}</p>
-            <p><strong>Formato:</strong> PDF Accesible Estructurado (WCAG 2.2 AAA)</p>
+          {/* Resumen visual de 3 pasos completados */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-2xl mx-auto text-left" aria-label="Pasos completados">
+            {[
+              { emoji: '📎', label: 'Documento adjuntado', desc: savedAttachmentName || 'Documento de perfil' },
+              { emoji: '✏️', label: 'Formulario completado', desc: formData.nombres || activeUser.nombres },
+              { emoji: '✅', label: 'Solicitud enviada',    desc: comprobanteCodigo },
+            ].map((step, i) => (
+              <div key={i} className="p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-200 space-y-1">
+                <span className="text-2xl" aria-hidden="true">{step.emoji}</span>
+                <p className="font-black text-emerald-950 text-sm">{step.label}</p>
+                <p className="text-xs text-emerald-800 font-semibold truncate">{step.desc}</p>
+              </div>
+            ))}
           </div>
 
+          {/* Acciones finales */}
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-2">
             <button
+              ref={downloadPdfButtonRef}
               type="button"
               onClick={handleDownloadPdf}
-              className="touch-target-min w-full sm:w-auto px-6 py-3.5 rounded-xl bg-blue-800 hover:bg-blue-900 text-white font-black text-sm flex items-center justify-center gap-2 shadow-md focus:ring-4 focus:ring-amber-400"
+              className="touch-target-min w-full sm:w-auto px-7 py-3.5 rounded-xl bg-blue-800 hover:bg-blue-900 text-white font-black text-sm flex items-center justify-center gap-2 shadow-md focus:ring-4 focus:ring-amber-400"
             >
               <Download className="w-5 h-5" aria-hidden="true" />
-              <span>Descargar Certificado Accesible (PDF)</span>
+              <span>Descargar PDF Accesible</span>
             </button>
-
             <button
               type="button"
               onClick={onBackToCatalog}
-              className="touch-target-min w-full sm:w-auto px-6 py-3.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold text-sm"
+              className="touch-target-min w-full sm:w-auto px-6 py-3.5 rounded-xl bg-white border-2 border-slate-300 text-slate-800 font-black text-sm flex items-center justify-center gap-2"
             >
-              Volver al Catálogo de Trámites
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+              <span>Volver al Catálogo</span>
             </button>
           </div>
+
+          {pdfDownloadedName && (
+            <p role="status" aria-live="polite" className="text-xs font-semibold text-emerald-800">
+              ✅ PDF descargado: {pdfDownloadedName}
+            </p>
+          )}
         </section>
       )}
-
     </div>
   );
 }
