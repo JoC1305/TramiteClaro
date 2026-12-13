@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { AccessibilityProvider } from './context/AccessibilityContext';
-import { UserProvider } from './context/UserContext';
+import { AccessibilityProvider, useAccessibility } from './context/AccessibilityContext';
+import { UserProvider, useUser } from './context/UserContext';
 import { Header } from './components/Header';
 import { UserSelectorModal } from './components/UserSelectorModal';
 import { DashboardTramites } from './components/DashboardTramites';
