@@ -21,8 +21,15 @@ import {
 } from 'lucide-react';
 import { useUser } from '../context/UserContext';
 import { useAccessibility } from '../context/AccessibilityContext';
+import { isSupabaseMode } from '../lib/supabaseClient';
+import { SupabaseSessionStart } from './SupabaseSessionStart';
 
 export function SessionStart({ onStart }) {
+  if (isSupabaseMode) return <SupabaseSessionStart onStart={onStart} />;
+  return <DemoSessionStart onStart={onStart} />;
+}
+
+function DemoSessionStart({ onStart }) {
   const { users, activeUserId, switchUser, clearUserSessionData, createUser, resetPassword } = useUser();
   const {
     applyPreferences,

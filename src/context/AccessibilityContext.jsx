@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { playAccessibilityTone } from '../utils/accessiblePdf';
+import { isSupabaseMode } from '../lib/supabaseClient';
 
 const STORAGE_KEY = 'tramiteclaro_accessibility_settings_v2';
 const LEGACY_STORAGE_KEY = 'tramiteclaro_accessibility_settings_v1';
@@ -21,6 +22,7 @@ const AccessibilityContext = createContext(null);
 
 export function AccessibilityProvider({ children }) {
   const [settings, setSettings] = useState(() => {
+    if (isSupabaseMode) return DEFAULT_SETTINGS;
     try {
       const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
       if (saved) {
@@ -41,6 +43,7 @@ export function AccessibilityProvider({ children }) {
 
   // Persistir en localStorage
   useEffect(() => {
+    if (isSupabaseMode) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
     } catch (e) {

@@ -1,5 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { INITIAL_USERS } from '../data/mockUsers';
+import { isSupabaseMode, supabase } from '../lib/supabaseClient';
+import { getRemoteHistory, getRemoteProfile, saveRemoteHistory, saveRemoteProfileData } from '../services/supabaseRepository';
 
 const USERS_STORAGE_KEY = 'tramiteclaro_users_db_v1';
 const ACTIVE_USER_ID_KEY = 'tramiteclaro_active_user_id_v1';
@@ -9,6 +11,7 @@ const UserContext = createContext(null);
 
 export function UserProvider({ children }) {
   const [users, setUsers] = useState(() => {
+    if (isSupabaseMode) return [];
     try {
       const saved = localStorage.getItem(USERS_STORAGE_KEY);
       if (saved) {
@@ -26,6 +29,7 @@ export function UserProvider({ children }) {
   });
 
   const [activeUserId, setActiveUserId] = useState(() => {
+    if (isSupabaseMode) return null;
     try {
       const saved = localStorage.getItem(ACTIVE_USER_ID_KEY);
       if (saved && users.some(u => u.id === saved)) {
@@ -38,8 +42,12 @@ export function UserProvider({ children }) {
   });
 
   const [lastSavedTime, setLastSavedTime] = useState(null);
+  const [remoteUser, setRemoteUser] = useState(null);
+  const [demoShortcutSession, setDemoShortcutSession] = useState(false);
+  const isRemoteMode = isSupabaseMode && !demoShortcutSession;
   const [isAutoSaving, setIsAutoSaving] = useState(false);
   const [persistActiveUser, setPersistActiveUser] = useState(() => {
+    if (isSupabaseMode) return false;
     try {
       return Boolean(localStorage.getItem(ACTIVE_USER_ID_KEY));
     } catch {
@@ -49,15 +57,17 @@ export function UserProvider({ children }) {
 
   // Persistir usuarios
   useEffect(() => {
+    if (isRemoteMode) return;
     try {
       localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(users));
     } catch (e) {
       console.warn('Error al guardar usuarios:', e);
     }
-  }, [users]);
+  }, [users, isRemoteMode]);
 
   // Persistir usuario activo
   useEffect(() => {
+    if (isRemoteMode) return;
     try {
       if (persistActiveUser) {
         localStorage.setItem(ACTIVE_USER_ID_KEY, activeUserId);
@@ -67,15 +77,48 @@ export function UserProvider({ children }) {
     } catch (e) {
       console.warn('Error al guardar activeUserId:', e);
     }
-  }, [activeUserId, persistActiveUser]);
+  }, [activeUserId, persistActiveUser, isRemoteMode]);
 
-  const activeUser = users.find(u => u.id === activeUserId) || users[0];
+  useEffect(() => {
+    if (!isSupabaseMode || !supabase) return undefined;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT' || !session) setRemoteUser(null);
+      if (event === 'SIGNED_IN' && session?.user) {
+        // La pantalla de acceso hidrata el perfil y preferencias antes de entrar.
+        setActiveUserId(session.user.id);
+      }
+    });
+    return () => subscription.unsubscribe();
+  }, []);
+
+  const activeUser = isRemoteMode ? remoteUser : (users.find(u => u.id === activeUserId) || users[0]);
 
   const switchUser = useCallback((userId) => {
+    if (isRemoteMode) return;
     if (users.some(u => u.id === userId)) {
       setPersistActiveUser(true);
       setActiveUserId(userId);
     }
+  }, [users, isRemoteMode]);
+
+  const enterDemoProfile = useCallback((userId) => {
+    let demoUsers = users;
+    if (demoUsers.length === 0) {
+      try {
+        const stored = localStorage.getItem(USERS_STORAGE_KEY);
+        demoUsers = stored ? JSON.parse(stored) : INITIAL_USERS;
+      } catch { demoUsers = INITIAL_USERS; }
+    }
+    if (!demoUsers.some((user) => user.id === userId)) {
+      demoUsers = [...INITIAL_USERS, ...demoUsers.filter((user) => !INITIAL_USERS.some((seed) => seed.id === user.id))];
+    }
+    if (!demoUsers.some((user) => user.id === userId)) return false;
+    setUsers(demoUsers);
+    setRemoteUser(null);
+    setDemoShortcutSession(true);
+    setPersistActiveUser(true);
+    setActiveUserId(userId);
+    return true;
   }, [users]);
 
   const clearUserSessionData = useCallback((userId) => {
@@ -104,9 +147,20 @@ export function UserProvider({ children }) {
   }, []);
 
   const endUserSession = useCallback(() => {
+    if (isRemoteMode) {
+      setRemoteUser(null);
+      setActiveUserId(null);
+      supabase?.auth.signOut().catch((error) => console.error('No se pudo cerrar la sesión remota:', error));
+      return;
+    }
     clearUserSessionData(activeUserId);
     setPersistActiveUser(false);
-  }, [activeUserId, clearUserSessionData]);
+    if (isSupabaseMode && demoShortcutSession) {
+      setDemoShortcutSession(false);
+      setActiveUserId(null);
+      setUsers([]);
+    }
+  }, [activeUserId, clearUserSessionData, demoShortcutSession, isRemoteMode]);
 
   const createUser = useCallback((userData) => {
     const email = userData.correo.trim().toLowerCase();
@@ -156,6 +210,17 @@ export function UserProvider({ children }) {
 
   // Actualizar datos del usuario activo (con simulación de guardado en segundo plano)
   const updateActiveUserData = useCallback((patch) => {
+    if (isRemoteMode) {
+      if (!remoteUser) return;
+      const next = { ...remoteUser, ...patch, fechaActualizacion: new Date().toISOString() };
+      setRemoteUser(next);
+      setIsAutoSaving(true);
+      saveRemoteProfileData(remoteUser.id, patch)
+        .then(() => setLastSavedTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })))
+        .catch((error) => console.error('No se pudo guardar el perfil remoto:', error))
+        .finally(() => setIsAutoSaving(false));
+      return;
+    }
     setIsAutoSaving(true);
     setUsers(prevUsers =>
       prevUsers.map(u => {
@@ -167,10 +232,17 @@ export function UserProvider({ children }) {
       setIsAutoSaving(false);
       setLastSavedTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
     }, 400);
-  }, [activeUserId]);
+  }, [activeUserId, remoteUser, isRemoteMode]);
 
   // Guardar un trámite completado en el historial del usuario activo
   const saveCompletedTramite = useCallback((tramiteData) => {
+    if (isRemoteMode) {
+      if (!remoteUser) return;
+      return saveRemoteHistory(remoteUser.id, tramiteData)
+        .then(() => getRemoteHistory(remoteUser.id))
+        .then((history) => setRemoteUser((user) => user ? { ...user, tramitesHistorial: history } : user))
+        .catch((error) => { console.error('No se pudo guardar el historial remoto:', error); throw error; });
+    }
     setUsers(prevUsers =>
       prevUsers.map(u => {
         if (u.id !== activeUserId) return u;
@@ -194,10 +266,17 @@ export function UserProvider({ children }) {
         };
       })
     );
-  }, [activeUserId]);
+  }, [activeUserId, remoteUser, isRemoteMode]);
 
   // Actualizar solo las preferencias de accesibilidad guardadas en el perfil del usuario
   const updateActiveUserA11y = useCallback((prefs) => {
+    if (isRemoteMode) {
+      if (!remoteUser) return;
+      setRemoteUser((user) => user ? { ...user, a11yPreferences: { ...(user.a11yPreferences || {}), ...prefs } } : user);
+      saveRemoteProfileData(remoteUser.id, { a11yPreferences: prefs })
+        .catch((error) => console.error('No se pudieron guardar las preferencias remotas:', error));
+      return;
+    }
     setUsers(prevUsers =>
       prevUsers.map(u => {
         if (u.id !== activeUserId) return u;
@@ -208,7 +287,7 @@ export function UserProvider({ children }) {
         };
       })
     );
-  }, [activeUserId]);
+  }, [activeUserId, remoteUser, isRemoteMode]);
 
   // Restaurar usuarios de demostración iniciales
   const resetToInitialUsers = useCallback(() => {
@@ -224,6 +303,9 @@ export function UserProvider({ children }) {
         users,
         activeUser,
         activeUserId,
+        setRemoteUser,
+        enterDemoProfile,
+        isRemoteMode,
         switchUser,
         clearUserSessionData,
         endUserSession,

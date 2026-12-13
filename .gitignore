@@ -7,8 +7,12 @@ build/
 coverage/
 
 # Local environment and secrets
+.env*
 !.env.example
+!supabase/functions/.env.example
 *.local
+supabase/.temp/
+supabase/functions/.env
 
 # Logs and package-manager debug files
 *.log

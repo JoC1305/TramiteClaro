@@ -28,7 +28,7 @@ function MainApp() {
   const [fichaStep, setFichaStep] = useState(1);
   const [isUserModalOpen, setIsUserModalOpen] = useState(false);
   const [hasSession, setHasSession] = useState(false);
-  const { endUserSession } = useUser();
+  const { endUserSession, isRemoteMode } = useUser();
   const { resetAccessibility } = useAccessibility();
 
   const handleStartTramite = (tramite) => {
@@ -226,7 +226,7 @@ function MainApp() {
       {/* 4. Modales Globales */}
       <AccessibilityMenu />
 
-      <UserSelectorModal
+      {!isRemoteMode && <UserSelectorModal
         isOpen={isUserModalOpen}
         onClose={() => setIsUserModalOpen(false)}
         onUserChanged={() => {
@@ -234,7 +234,7 @@ function MainApp() {
           setSelectedTramite(TRAMITES_CATALOGO[0]);
           setFichaStep(1);
         }}
-      />
+      />}
 
     </div>
   );

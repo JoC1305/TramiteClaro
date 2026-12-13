@@ -9,6 +9,11 @@ import { useUser } from '../context/UserContext';
 import { ErrorSummaryBanner } from './ErrorSummaryBanner';
 import { downloadAccessibleCertificatePdf, extractDataFromFile } from '../utils/accessiblePdf';
 import { GLOSARIO_BUROCRATICO } from '../data/tramitesData';
+import { isSupabaseMode } from '../lib/supabaseClient';
+import {
+  confirmRemoteDocument, deleteRemoteDocument, findOrCreateDraft, listRemoteDocuments,
+  getDocumentMimeType, processRemoteDocument, saveRemoteDraft, uploadRemoteDocument
+} from '../services/supabaseRepository';
 
 // ─── Barra de progreso visual del trámite ─────────────────────────────────────
 const FASES = [
@@ -120,6 +125,7 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
   const [showExitDialog, setShowExitDialog] = useState(false);
   const [confirmedSubmission, setConfirmedSubmission] = useState(false);
   const [showLsecTranscript, setShowLsecTranscript] = useState(false);
+  const [submissionError, setSubmissionError] = useState('');
 
   // ── Fase 2: Documento ──
   const [fileUploaded, setFileUploaded] = useState(null);
@@ -128,6 +134,9 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
   const [isExtracting, setIsExtracting] = useState(false);
   const [extractionCompleted, setExtractionCompleted] = useState(false);
   const [ocrRaw, setOcrRaw] = useState('');
+  const [remoteDraftId, setRemoteDraftId] = useState(null);
+  const [remoteDocuments, setRemoteDocuments] = useState([]);
+  const [pendingReviewDocumentId, setPendingReviewDocumentId] = useState(null);
 
   // ── Fase 3: Formulario — pre-selección inteligente desde el perfil del usuario ──
   const getInitialFormData = () => {
@@ -237,7 +246,7 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
   ];
   const AI_QUESTIONS = ALL_AI_QUESTIONS.filter(q => tramiteFieldIds.has(q.field));
   const currentAiQuestion = AI_QUESTIONS[Math.min(aiQuestionIndex, AI_QUESTIONS.length - 1)];
-  const progressKey = `tramiteclaro-progress-${activeUser.cedula || activeUser.id || 'demo'}-${tramite.codigo}`;
+  const progressKey = `tramiteclaro-progress-${isSupabaseMode ? activeUser.id : (activeUser.cedula || activeUser.id || 'demo')}-${tramite.codigo}`;
 
   // ── Auto-reproducir audio-guía al entrar a fase 1 si el perfil es audio_tts ──
   useEffect(() => {
@@ -249,6 +258,46 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
 
   // ── Restaurar progreso ──
   useEffect(() => {
+    if (isSupabaseMode) {
+      let cancelled = false;
+      setProgressLoaded(false);
+      (async () => {
+        try {
+          const draft = await findOrCreateDraft(activeUser.id, tramite.codigo);
+          if (cancelled) return;
+          setRemoteDraftId(draft.id);
+          if (draft.status === 'draft') {
+            setFase(Math.min(4, Math.max(1, draft.current_step || 1)));
+            setFormData((current) => ({ ...current, ...(draft.form_data || {}) }));
+            const assistant = draft.assistant_state || {};
+            if (Number.isInteger(assistant.aiQuestionIndex)) setAiQuestionIndex(assistant.aiQuestionIndex);
+            if (typeof assistant.pendingAiAnswer === 'string') setPendingAiAnswer(assistant.pendingAiAnswer);
+            if (typeof assistant.userSpeechInput === 'string') setUserSpeechInput(assistant.userSpeechInput);
+            if (typeof assistant.isAiAssistantComplete === 'boolean') setIsAiAssistantComplete(assistant.isAiAssistantComplete);
+          }
+          const documents = await listRemoteDocuments(draft.id);
+          if (cancelled) return;
+          setRemoteDocuments(documents);
+          const processed = documents.find((document) => document.processing_status === 'processed');
+          const needsReview = documents.find((document) => document.processing_status === 'review_required');
+          setExtractionCompleted(Boolean(processed));
+          const restoredFields = processed?.extracted_data || needsReview?.extracted_data;
+          if (restoredFields) setFormData((current) => ({
+            ...current,
+            cedula: restoredFields.cedula?.value || current.cedula,
+            nombres: restoredFields.nombres?.value || current.nombres,
+            carrera: restoredFields.carrera?.value || current.carrera,
+            semestre: restoredFields.semestre?.value || current.semestre
+          }));
+          if (needsReview) setPendingReviewDocumentId(needsReview.id);
+          setSavedAttachmentName(documents.map((document) => document.original_name).join(', '));
+          setProgressRestored(Boolean(draft.form_data && Object.keys(draft.form_data).length));
+        } catch (error) {
+          if (!cancelled) setFileError(`No se pudo recuperar el borrador remoto: ${error.message}`);
+        } finally { if (!cancelled) setProgressLoaded(true); }
+      })();
+      return () => { cancelled = true; };
+    }
     try {
       const raw = localStorage.getItem(progressKey);
       if (!raw) return;
@@ -266,11 +315,22 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
     } catch { /* continúa sin borrador */ }
     finally { setProgressLoaded(true); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [progressKey]);
+  }, [progressKey, activeUser.id, tramite.codigo]);
 
   // ── Guardar progreso en localStorage ──
   useEffect(() => {
     if (!progressLoaded) return;
+    if (isSupabaseMode) {
+      if (!remoteDraftId || fase === 5) return;
+      const timer = setTimeout(() => {
+        saveRemoteDraft(remoteDraftId, {
+          current_step: Math.min(4, Math.max(1, fase)),
+          form_data: formData,
+          assistant_state: { aiQuestionIndex, pendingAiAnswer, isReviewingAiAnswer, userSpeechInput, isAiAssistantComplete }
+        }).catch((error) => setFileError(`No se pudo guardar el progreso: ${error.message}`));
+      }, 700);
+      return () => clearTimeout(timer);
+    }
     try {
       if (fase === 5) { localStorage.setItem(progressKey, JSON.stringify({ completed: true })); return; }
       localStorage.setItem(progressKey, JSON.stringify({
@@ -279,7 +339,7 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
         pendingAiAnswer, isReviewingAiAnswer, userSpeechInput, isAiAssistantComplete,
       }));
     } catch { /* localStorage lleno */ }
-  }, [progressLoaded, progressKey, fase, formData, aiQuestionIndex,
+  }, [progressLoaded, progressKey, remoteDraftId, fase, formData, aiQuestionIndex,
       fileUploaded, savedAttachmentName, pendingAiAnswer,
       isReviewingAiAnswer, userSpeechInput, isAiAssistantComplete]);
 
@@ -300,11 +360,14 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
   // ── OCR: procesar archivo adjunto ──────────────────────────────────────────
   const processSelectedFile = useCallback(async (file) => {
     setFileError('');
-    const allowedTypes = ['application/pdf', 'image/png', 'image/jpeg', 'text/plain'];
+    const isTxtByExt = file.name?.toLowerCase().endsWith('.txt');
+    const mimeType = !isSupabaseMode && isTxtByExt ? 'text/plain' : getDocumentMimeType(file);
+    const allowedTypes = isSupabaseMode
+      ? ['application/pdf', 'image/png', 'image/jpeg']
+      : ['application/pdf', 'image/png', 'image/jpeg', 'text/plain'];
     const maxBytes = 5 * 1024 * 1024;
 
-    const isTxtByExt = file.name?.toLowerCase().endsWith('.txt');
-    if (file.type && !allowedTypes.includes(file.type) && !isTxtByExt) {
+    if (!allowedTypes.includes(mimeType)) {
       const msg = 'Formato no compatible. Selecciona un archivo PDF, JPG, PNG o TXT.';
       setFileError(msg); playSoundAlert('error');
       announceToScreenReader(`Error al adjuntar archivo: ${msg}`, 'assertive');
@@ -318,7 +381,7 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
     }
 
     const sizeKB = file.size ? Math.max(1, Math.round(file.size / 1024)) : 128;
-    setFileUploaded({ name: file.name, sizeKB, type: file.type || 'application/pdf' });
+    setFileUploaded({ name: file.name, sizeKB, type: mimeType });
     setSavedAttachmentName(file.name);
     setIsExtracting(true);
     setExtractionCompleted(false);
@@ -327,8 +390,35 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
       `Archivo adjuntado: ${file.name}, ${sizeKB} kilobytes. Extrayendo datos del documento...`, 'polite'
     );
 
-    // Lectura real del archivo (texto) o simulación para PDF/imagen
-    const extracted = await extractDataFromFile(file, activeUser);
+    let extracted;
+    if (isSupabaseMode) {
+      try {
+        if (!remoteDraftId) throw new Error('El borrador aún no está listo. Espera e inténtalo otra vez.');
+        const document = await uploadRemoteDocument(activeUser.id, remoteDraftId, file);
+        setRemoteDocuments((current) => [...current, document]);
+        const result = await processRemoteDocument(document.id);
+        const updatedDocument = { ...document, processing_status: result.status, extracted_data: result.extractedData };
+        setRemoteDocuments((current) => current.map((item) => item.id === document.id ? updatedDocument : item));
+        if (result.status === 'failed') throw new Error('La imagen no se pudo leer. Elimínala y sube una foto más nítida.');
+        extracted = {
+          cedula: result.extractedData?.cedula?.value || '',
+          nombres: result.extractedData?.nombres?.value || '',
+          carrera: result.extractedData?.carrera?.value || '',
+          semestre: result.extractedData?.semestre?.value || '',
+          raw: '', status: result.status
+        };
+        if (result.status === 'review_required') setPendingReviewDocumentId(document.id);
+        setExtractionCompleted(result.status === 'processed');
+      } catch (error) {
+        setExtractionCompleted(false);
+        setFileError(error.message || 'No se pudo guardar o procesar el archivo.');
+        setIsExtracting(false);
+        return;
+      }
+    } else {
+      // Demo: lectura de texto y datos simulados para PDF/imagen.
+      extracted = await extractDataFromFile(file, activeUser);
+    }
     setOcrRaw(extracted.raw);
 
     // Emparejar semestre extraído con las opciones válidas del trámite (si aplica)
@@ -351,7 +441,7 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
     }));
 
     setIsExtracting(false);
-    setExtractionCompleted(true);
+    if (!isSupabaseMode) setExtractionCompleted(true);
     playSoundAlert('success');
 
     const fieldsFound = [extracted.cedula && 'cédula', extracted.nombres && 'nombres', extracted.carrera && 'carrera']
@@ -362,20 +452,57 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
 
     announceToScreenReader(msg, 'polite');
     speakText(msg);
-  }, [activeUser, playSoundAlert, announceToScreenReader, speakText]);
+  }, [activeUser, remoteDraftId, playSoundAlert, announceToScreenReader, speakText]);
 
   const handleFileUpload = (e) => {
     const file = e.target.files?.[0];
     if (file) processSelectedFile(file);
   };
 
-  const handleRemoveFile = () => {
+  const handleRemoveFile = async (documentToRemove = null) => {
     const name = fileUploaded?.name;
+    if (isSupabaseMode && documentToRemove) {
+      try {
+        await deleteRemoteDocument(documentToRemove);
+        const remaining = remoteDocuments.filter((item) => item.id !== documentToRemove.id);
+        setRemoteDocuments(remaining);
+        setExtractionCompleted(remaining.some((item) => item.processing_status === 'processed'));
+        if (pendingReviewDocumentId === documentToRemove.id) setPendingReviewDocumentId(null);
+        setFileUploaded((current) => current?.name === documentToRemove.original_name ? null : current);
+        setSavedAttachmentName(remaining.map((item) => item.original_name).join(', '));
+      } catch (error) { setFileError(`No se pudo borrar el documento: ${error.message}`); }
+      return;
+    }
     setFileUploaded(null); setExtractionCompleted(false); setFileError(''); setOcrRaw('');
     if (fileInputRef.current) fileInputRef.current.value = '';
     announceToScreenReader(`Archivo ${name || ''} eliminado.`, 'polite');
     uploadButtonRef.current?.focus();
   };
+
+  const handleConfirmExtractedData = async () => {
+    if (!pendingReviewDocumentId) return;
+    if (!/^\d{10}$/.test(formData.cedula) || !/^[\p{L} .'-]{2,}$/u.test(formData.nombres.trim())) {
+      setFileError('Corrige la cédula (10 dígitos) y los nombres antes de confirmar la lectura.');
+      return;
+    }
+    try {
+      await confirmRemoteDocument(pendingReviewDocumentId, {
+        cedula: { value: formData.cedula, confidence: null },
+        nombres: { value: formData.nombres, confidence: null },
+        carrera: { value: formData.carrera, confidence: null },
+        semestre: { value: formData.semestre, confidence: null }
+      });
+      setRemoteDocuments((current) => current.map((item) => item.id === pendingReviewDocumentId
+        ? { ...item, processing_status: 'processed' } : item));
+      setPendingReviewDocumentId(null);
+      setExtractionCompleted(true);
+    } catch (error) { setFileError(`No se pudieron confirmar los datos: ${error.message}`); }
+  };
+
+  const canContinueFromDocuments = isSupabaseMode
+    ? remoteDocuments.some((document) => document.processing_status === 'processed') &&
+      !remoteDocuments.some((document) => ['failed', 'uploaded', 'processing', 'review_required'].includes(document.processing_status))
+    : extractionCompleted && Boolean(fileUploaded);
 
   // ── Dictado por voz ────────────────────────────────────────────────────────
   const handleToggleVoiceDictation = () => {
@@ -462,27 +589,29 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
   const handleFinalSubmit = () => {
     if (!confirmedSubmission || isSubmitting) return;
     setIsSubmitting(true);
-    setTimeout(() => {
+    setSubmissionError('');
+    setTimeout(async () => {
       const codigo = `TC-${Math.floor(100000 + Math.random() * 900000)}`;
-      setComprobanteCodigo(codigo);
-      setPdfDownloadedName('');
-      setFase(5);
-
-      // Guardar en historial del usuario
-      saveCompletedTramite({
-        tramiteId:         tramite.id,
-        tramiteCodigo:     tramite.codigo,
-        tramiteTitulo:     tramite.titulo,
-        tramiteInstitucion:tramite.institucion,
-        tramitePictograma: tramite.pictograma,
-        comprobanteCodigo: codigo,
-        formData,
-      });
-
-      setIsSubmitting(false);
-      playSoundAlert('success');
-      announceToScreenReader(`Simulación completada. Código: ${codigo}. Puedes descargar el PDF de demostración.`, 'polite');
-      speakText(`Trámite simulado con éxito. Tu código es ${codigo}.`);
+      try {
+        await saveCompletedTramite({
+          draftId: remoteDraftId,
+          tramiteId: tramite.id,
+          tramiteCodigo: tramite.codigo,
+          tramiteTitulo: tramite.titulo,
+          tramiteInstitucion: tramite.institucion,
+          tramitePictograma: tramite.pictograma,
+          comprobanteCodigo: codigo,
+          formData,
+        });
+        setComprobanteCodigo(codigo);
+        setPdfDownloadedName('');
+        setFase(5);
+        playSoundAlert('success');
+        announceToScreenReader(`Simulación completada. Código: ${codigo}. Puedes descargar el PDF de demostración.`, 'polite');
+        speakText(`Trámite simulado con éxito. Tu código es ${codigo}.`);
+      } catch (error) {
+        setSubmissionError(`No se pudo guardar la finalización: ${error.message || 'revisa tu conexión e inténtalo otra vez.'}`);
+      } finally { setIsSubmitting(false); }
     }, 800);
   };
 
@@ -720,7 +849,7 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
           )}
 
           <div className="p-6 rounded-2xl border-2 border-dashed border-blue-400 bg-blue-50/50 text-center space-y-4">
-            <input ref={fileInputRef} type="file" id="file-upload" accept=".pdf,.txt,image/png,image/jpeg"
+            <input ref={fileInputRef} type="file" id="file-upload" accept={isSupabaseMode ? '.pdf,image/png,image/jpeg' : '.pdf,.txt,image/png,image/jpeg'}
               onChange={handleFileUpload} tabIndex={-1} aria-hidden="true" className="sr-only" />
 
             <div className="w-16 h-16 rounded-2xl bg-blue-100 text-blue-800 flex items-center justify-center mx-auto border border-blue-300" aria-hidden="true">
@@ -728,22 +857,40 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
             </div>
 
             <div className="space-y-2">
-              <button ref={uploadButtonRef} type="button" onClick={() => fileInputRef.current?.click()}
+              <button ref={uploadButtonRef} type="button" disabled={isSupabaseMode && !progressLoaded} onClick={() => fileInputRef.current?.click()}
                 aria-label="Examinar y adjuntar documento de identidad desde mi equipo"
                 className="touch-target-min inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-blue-800 hover:bg-blue-900 text-white font-black text-sm shadow-md focus:ring-4 focus:ring-amber-400">
                 <Upload className="w-5 h-5" aria-hidden="true" />
                 <span>Examinar archivo desde mi equipo</span>
               </button>
-              <p className="text-xs text-slate-700 font-semibold">PDF, JPG, PNG o TXT — máximo 5 MB</p>
+              <p className="text-xs text-slate-700 font-semibold">{isSupabaseMode ? 'PDF, JPG o PNG — máximo 5 MB' : 'PDF, JPG, PNG o TXT — máximo 5 MB'}</p>
             </div>
 
             {/* Botón de demo con archivo de perfil */}
-            <button type="button"
+            {!isSupabaseMode && <button type="button"
               onClick={() => processSelectedFile({ name: `${activeUser.nombres.split(' ')[0]}_Cedula.pdf`, size: 148 * 1024, type: 'application/pdf' })}
               className="touch-target-min px-4 py-2 rounded-xl bg-white hover:bg-blue-100 border-2 border-blue-300 text-xs font-black text-blue-900">
               Usar documento guardado en mi perfil (demostración)
-            </button>
+            </button>}
           </div>
+
+          {isSupabaseMode && remoteDocuments.length > 0 && (
+            <section aria-label="Documentos guardados en este trámite" className="space-y-2">
+              <h3 className="font-black text-slate-900">Documentos de este trámite</h3>
+              {remoteDocuments.map((document) => {
+                const statusLabel = {
+                  uploaded: 'Pendiente de lectura', processing: 'Leyendo documento…',
+                  processed: 'Procesado', review_required: 'Requiere que revises los datos', failed: 'No se pudo leer; bórralo para continuar'
+                }[document.processing_status] || document.processing_status;
+                return <div key={document.id} className="flex items-center justify-between gap-3 rounded-xl border-2 border-slate-200 bg-white p-3">
+                  <div className="min-w-0"><p className="truncate text-sm font-bold text-slate-900">{document.original_name}</p>
+                    <p className={`text-xs font-semibold ${document.processing_status === 'failed' ? 'text-rose-800' : 'text-slate-600'}`}>{statusLabel}</p></div>
+                  <button type="button" onClick={() => handleRemoveFile(document)} aria-label={`Borrar ${document.original_name}`}
+                    className="touch-target-min rounded-lg border border-rose-300 p-2 text-rose-800 hover:bg-rose-50"><Trash2 className="h-4 w-4" aria-hidden="true" /></button>
+                </div>;
+              })}
+            </section>
+          )}
 
           {/* Error de archivo */}
           {fileError && (
@@ -762,7 +909,7 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
           )}
 
           {/* Resultado de extracción */}
-          {extractionCompleted && fileUploaded && (
+          {!isSupabaseMode && extractionCompleted && fileUploaded && (
             <div role="status" aria-live="polite" className="p-5 rounded-2xl bg-emerald-50 border-2 border-emerald-400 space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -790,12 +937,27 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
             </div>
           )}
 
+          {isSupabaseMode && pendingReviewDocumentId && (
+            <div className="rounded-xl border-2 border-amber-400 bg-amber-50 p-4 space-y-3">
+              <p className="text-sm font-semibold text-amber-950">Revisa y corrige estos datos detectados. La baja confianza requiere confirmación manual.</p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="text-xs font-bold text-slate-800">Cédula<input value={formData.cedula} onChange={(event) => setFormData((current) => ({ ...current, cedula: event.target.value.replace(/\D/g, '').slice(0, 10) }))} inputMode="numeric" maxLength={10} className="mt-1 w-full rounded-lg border border-amber-500 bg-white p-2 text-sm" /></label>
+                <label className="text-xs font-bold text-slate-800">Nombres<input value={formData.nombres} onChange={(event) => setFormData((current) => ({ ...current, nombres: event.target.value }))} className="mt-1 w-full rounded-lg border border-amber-500 bg-white p-2 text-sm" /></label>
+              </div>
+              <button type="button" onClick={handleConfirmExtractedData}
+                className="touch-target-min rounded-xl bg-amber-500 px-4 py-2 font-black text-amber-950 hover:bg-amber-400">
+                Confirmar datos revisados
+              </button>
+            </div>
+          )}
+
           <div className="flex justify-between gap-3 pt-2">
             <button type="button" onClick={() => setFase(1)}
               className="touch-target-min px-5 py-3 rounded-xl bg-white border-2 border-slate-300 text-slate-800 font-bold text-sm flex items-center gap-2">
               <ArrowLeft className="w-4 h-4" aria-hidden="true" /> Volver
             </button>
-            <button type="button" onClick={() => { if (extractionCompleted || savedAttachmentName) setFase(3); else { playSoundAlert('error'); announceToScreenReader('Adjunta un documento primero.', 'assertive'); } }}
+            <button type="button" disabled={!canContinueFromDocuments} onClick={() => { if (canContinueFromDocuments) setFase(3); else { playSoundAlert('error'); announceToScreenReader(isSupabaseMode && remoteDocuments.some((doc) => ['failed', 'uploaded', 'processing', 'review_required'].includes(doc.processing_status)) ? 'Borra los documentos que no se pudieron leer o termina su revisión antes de continuar.' : 'Adjunta y procesa al menos un documento antes de continuar.', 'assertive'); } }}
+              aria-disabled={!canContinueFromDocuments}
               className="touch-target-min px-6 py-3.5 rounded-xl bg-blue-800 hover:bg-blue-900 text-white font-black text-sm flex items-center gap-2 shadow-md focus:ring-4 focus:ring-amber-400">
               <span>{isPictograma ? '📝 Siguiente: llenar datos' : 'Continuar: Completar Formulario'}</span>
               <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -995,6 +1157,8 @@ export function TramiteFlow({ tramite, onBackToCatalog }) {
             <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
             <span>Esta es una demostración. No se envía ninguna solicitud a ninguna institución.</span>
           </div>
+
+          {submissionError && <p role="alert" className="rounded-xl border-2 border-rose-400 bg-rose-50 p-3 text-sm font-semibold text-rose-900">{submissionError}</p>}
 
           <div className="flex justify-between gap-3 flex-wrap">
             <button type="button" onClick={() => setFase(3)}
